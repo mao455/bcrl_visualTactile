@@ -51,3 +51,42 @@ def test_public_schedule_boundaries():
     assert learning_rate_factor(1000,28560)==1
     assert abs(learning_rate_factor(14780,28560)-.5)<1e-14
     assert learning_rate_factor(28560,28560)==0
+
+
+def test_diagnostic_scene_query_cannot_override_selected_live_mesh_gate(monkeypatch,tmp_path):
+    import json
+    from types import SimpleNamespace
+    from visuotactile import live_collision, state_benchmark
+    env=SimpleNamespace(cfg=SimpleNamespace(sim=SimpleNamespace(enable_scene_query_support=True)))
+    def query_failure(_):raise RuntimeError('self-hit positive control unavailable')
+    monkeypatch.setattr(state_benchmark,'collision_evidence',query_failure)
+    for legal in (True,False):
+        gate=dict(legal=legal,version='live_collision_mesh_bounds_v1')
+        monkeypatch.setattr(live_collision,'clearance',lambda _:gate)
+        assert state_benchmark.initial_collision_evidence(env,dict(collision_gate='live_collision_mesh_bounds_v1'),tmp_path)==gate
+        assert json.loads((tmp_path/'scene_query_diagnostic.json').read_text())['available'] is False
+    import pytest
+    with pytest.raises(RuntimeError,match='self-hit'):
+        state_benchmark.initial_collision_evidence(env,{},tmp_path)
+    def mesh_failure(_):raise RuntimeError('authoritative mesh unavailable')
+    monkeypatch.setattr(live_collision,'clearance',mesh_failure)
+    with pytest.raises(RuntimeError,match='authoritative'):
+        state_benchmark.initial_collision_evidence(env,dict(collision_gate='live_collision_mesh_bounds_v1'),tmp_path)
+
+
+def test_positive_control_retains_first_technical_error_and_stops_after_success(monkeypatch,tmp_path):
+    import json
+    from visuotactile import vitac_evaluation
+    failed=tmp_path/'expert_positive_native';failed.mkdir()
+    (failed/'first_error.txt').write_text('pre-action query error')
+    launched=[]
+    def launch(command,out,*args):
+        launched.append(out)
+        result=out/'expert_positive';result.mkdir()
+        (result/'result.json').write_text(json.dumps(dict(software_complete=True,success=True)))
+    monkeypatch.setattr(vitac_evaluation,'launch',launch)
+    cfg=dict(max_technical_attempts=3,execution_backend={'physics_device':'cuda:0'},limits={})
+    vitac_evaluation.positive_control(tmp_path,{},cfg,{'seed':123})
+    vitac_evaluation.positive_control(tmp_path,{},cfg,{'seed':123})
+    assert len(launched)==1 and launched[0].name=='expert_positive_native_attempt02'
+    assert (failed/'first_error.txt').read_text()=='pre-action query error'

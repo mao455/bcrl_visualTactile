@@ -43,14 +43,18 @@ def paired_interval(v,b):
                 method='family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown')
 
 
-def episode_metrics(directory):
+def episode_metric_inputs(directory):
     import h5py
     p=Path(directory)/'numeric.h5'
-    if not p.exists():return dict(geometry_observed=False)
+    if not p.exists():return None
     with h5py.File(p) as f:
         tr=f['episode/transition'];obj=tr['diagnostics_after/object_pose_w'][:]
         forces=tr['object_contact_force_w'][:];key=tr['native_keypoints_max_dist'][:]
         before=tr['diagnostics_before/successes'][:];after=tr['diagnostics_after/successes'][:]
+    return dict(obj=obj,forces=forces,key=key,before=before,after=after)
+
+
+def metrics_from_inputs(obj,forces,key,before,after):
     count=(np.linalg.norm(forces,axis=-1)>.1).sum(-1).min(-1)
     held=np.zeros(len(obj),bool);run=0
     if len(obj)>=48:
@@ -65,6 +69,41 @@ def episode_metrics(directory):
                 first_native15mm_gate=bool(gate.any()),first_native15mm_gate_tick=first(gate),
                 native_cumulative10_first_subgoal=bool((after>=1).any()),first_native_subgoal_tick=first(after>=1),
                 minimum_stage0_keypoint_m=float(np.min(key[before==0])) if (before==0).any() else None)
+
+
+def episode_metrics(directory):
+    values=episode_metric_inputs(directory)
+    return metrics_from_inputs(**values) if values is not None else dict(geometry_observed=False)
+
+
+def export_evaluation(source,destination):
+    """Publish numeric audit inputs and every attempt, without images/weights."""
+    source=Path(source);destination=Path(destination);manifest=[]
+    if not source.exists():return
+    for path in sorted(source.rglob('*')):
+        if not path.is_file() or path.is_symlink():continue
+        relative=path.relative_to(source);target=destination/relative
+        if path.suffix=='.json' and path.name not in ('progress.json','batch_progress.json'):
+            target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,target)
+        elif path.name=='trace.npz':
+            target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,target)
+        elif path.suffix=='.log':
+            target=target.with_suffix(target.suffix+'.gz');target.parent.mkdir(parents=True,exist_ok=True)
+            with path.open('rb') as src,gzip.open(target,'wb') as dst:shutil.copyfileobj(src,dst)
+        elif path.name=='numeric.h5':
+            # Failed attempts may have an unclosed/incomplete numeric writer.
+            complete=path.with_name('result.json')
+            if not complete.exists() or not read_json(complete).get('legal'):continue
+            values=episode_metric_inputs(path.parent)
+            target=target.with_name('metric_inputs.npz');target.parent.mkdir(parents=True,exist_ok=True)
+            np.savez_compressed(target,**values)
+            loaded=np.load(target)
+            assert metrics_from_inputs(**{k:loaded[k] for k in loaded.files})==episode_metrics(path.parent)
+        else:continue
+        manifest.append(dict(source=str(path),source_sha256=sha256(path),
+            published=str(target.relative_to(destination)),published_sha256=sha256(target),bytes=target.stat().st_size))
+    atomic_json(destination/'export_manifest.json',dict(files=manifest,
+        scope='Every attempted case JSON/trace and compressed logs; native metric inputs extracted without changing values; raw images, full numeric HDF5 and plans remain at listed source paths'))
 
 
 def initial_pair_error(left,right):
@@ -125,7 +164,8 @@ def report(root):
     root=Path(root).resolve();rows,summary=collect(root)
     evidence=Path('research_docs/evidence')/root.name;evidence.mkdir(exist_ok=True)
     for name in ('data_contract.json','normalization.json','locked_config.json','throughput_profile.json','adaptation_acceptance.json',
-                 'live_offline_input_parity.json','preformal_review.json','evaluation_registration.json'):
+                 'live_offline_input_parity.json','preformal_review.json','evaluation_registration.json',
+                 'environment.json','software_environment.json','training_source_identity.json'):
         shutil.copy2(root/name,evidence/name)
     for folder,names in [('training',('initialization.json','curves.json','complete.json')),
                          ('final32',('freeze.json','summary.json','per_family.csv','complete.json'))]:
@@ -145,9 +185,18 @@ def report(root):
     write_csv(evidence/'training/anchor_coverage.csv',anchors)
     atomic_json(evidence/'training/coverage_summary.json',dict(anchors=len(anchors),
         minimum=int(coverage.min()),maximum=int(coverage.max()),total_visits=int(coverage.sum()),
-        successful_optimizer_updates=saved['updates'],validation_anchors_per_epoch=1843,
+        successful_optimizer_updates=saved['updates'],validation_anchors_per_epoch=saved['history'][-1]['validation']['anchors'],
         validation_complete_epochs=len(saved['history']),scope='Visits count successful effective-batch optimizer steps; debugging/profiling and padded labels excluded'))
     plot_curves(evidence/'training/curves.json',evidence/'training')
+    for stage in ('development','final32'):export_evaluation(root/stage,evidence/stage)
+    for owner in sorted(root.glob('*owner*')):
+        if not owner.is_dir():continue
+        dest=evidence/'owners'/owner.name;dest.mkdir(parents=True,exist_ok=True)
+        for name in ('job.json','session.json','evaluation.json','project_job_started.json','project_status.json',
+                     'project_complete.json','project_failure.json','project_exit.json','monitor_exit.json'):
+            if (owner/name).exists():shutil.copy2(owner/name,dest/name)
+        for log in owner.glob('project_stage_*.log'):
+            with log.open('rb') as src,gzip.open(dest/(log.name+'.gz'),'wb') as dst:shutil.copyfileobj(src,dst)
     return summary
 
 

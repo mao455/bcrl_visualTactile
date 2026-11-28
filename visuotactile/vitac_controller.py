@@ -84,7 +84,9 @@ class NativeLane:
         return self.command[0]
     def observe_execution(self,transition):
         actual=transition['position_requested_rad'].to(self.device)
-        self.feedback_errors.append(float((actual-self.command).abs().max()))
+        error=float((actual-self.command).abs().max())
+        self.feedback_errors.append(error)
+        if error>1e-6:raise ValueError('The native executor did not receive this policy command')
     def inference_metrics(self):
         def stats(x):
             a=np.asarray(x);return dict(count=len(a),mean=float(a.mean()),p50=float(np.median(a)),p95=float(np.quantile(a,.95)),max=float(a.max()))
@@ -127,6 +129,12 @@ def finish_native_policy(directory,case,pair,rows,plans,reasons,initial,controll
                 native_inference=timing,expert_permission=False,expert_shadow_computed=False,batch_execution=batch,
                 duration_sim_s=n/60.,wall_s=time.perf_counter()-elapsed,
                 submitted_target_max_error=float(np.abs(arrays['command']-arrays['target']).max()))
+    result.update(execution_command_feedback_max_error=max(controller.feedback_errors),
+        actuator_target_max_error=float(np.abs(arrays['actuator_targets']-arrays['target'][:,None]).max()),
+        tracking_rmse_rad=float(np.sqrt(np.mean((arrays['joint']-arrays['target'])**2))),
+        ever_complete_success=bool(reasons['max_successes']),first_success_tick=n if reasons['max_successes'] else None,
+        termination_tick=n,post_success_actions=0,tick_index='1-based completed control transitions',
+        wall_profile=dict(through_result_s=time.perf_counter()-elapsed,scope='Overlapping lane lifetime, including final drain; use wave wall for throughput'))
     compared=comparison_timing(controller)
     if compared is not None:
         atomic_json(directory/'comparison_inference_timing.json',compared)

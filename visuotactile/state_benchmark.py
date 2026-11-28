@@ -581,6 +581,24 @@ def collision_evidence(env):
         limitation='Overlap query is conservative: touching may be rejected; not a signed penetration-depth oracle')
 
 
+def initial_collision_evidence(env, spec, output):
+    """Keep an explicitly selected live-mesh gate independent of diagnostics."""
+    if spec.get('collision_gate') != 'live_collision_mesh_bounds_v1':
+        return collision_evidence(env)
+    from .live_collision import clearance
+    legal = clearance(env)  # Authoritative; failures here must still abort.
+    if env.cfg.sim.enable_scene_query_support:
+        try:
+            diagnostic = collision_evidence(env)
+        except Exception as error:
+            diagnostic = dict(available=False, error_type=type(error).__name__,
+                error=str(error), traceback=traceback.format_exc(),
+                authoritative_gate='live_collision_mesh_bounds_v1',
+                scope='Diagnostic query only; live collision clearance remains authoritative')
+        atomic_json(output/'scene_query_diagnostic.json', diagnostic)
+    return legal
+
+
 def prepare(env, isolated, spec, source, output):
     """One reset and optional observable initialization, never trajectory forcing."""
     env.clear_recorded_events()
@@ -613,14 +631,7 @@ def prepare(env, isolated, spec, source, output):
         isolated.begin_events(spec['event_seed'])
         restoration.update(event_stream_seed=spec['event_seed'],
             event_seed_scope='Post-reset native draws only; initial state and reset-sampled DR probabilities retain initial seed')
-    if spec.get('collision_gate')=='live_collision_mesh_bounds_v1':
-        from .live_collision import clearance
-        legal=clearance(env)
-        # Retain the demonstrated unreliable query as diagnostic evidence only.
-        if env.cfg.sim.enable_scene_query_support:
-            atomic_json(output/'scene_query_diagnostic.json',collision_evidence(env))
-    else:
-        legal = collision_evidence(env)
+    legal = initial_collision_evidence(env, spec, output)
     atomic_json(output/'initial_collision.json', legal)
     atomic_json(output/'restoration.json', restoration)
     atomic_json(output/'initial_observable.json', {k: v.cpu().tolist() for k, v in env._diagnostics().items()})
@@ -756,7 +767,8 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
             if movie:
                 movie.append(packet, tick)
             with lease.block():
-                actor = torch.cat((teacher['policy'], player.intr_reward_coef_embd), -1)
+                actor = torch.cat((teacher['policy'].to(player.intr_reward_coef_embd.device),
+                                   player.intr_reward_coef_embd), -1)
                 # Expert shadow follows the actual observed student trajectory;
                 # it never executes and its RNG is outside the environment stream.
                 measured=time.perf_counter()

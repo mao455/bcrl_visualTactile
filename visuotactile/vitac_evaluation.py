@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from .compact import sha256
 from .training_resources import atomic_json
 from .vitac_data import read_json
@@ -135,12 +136,40 @@ def expert_worker(output):
     app,env,player,lease=environment(output,evaluation=True,startup_diagnostics=True,lease=lease)
     atomic_json(output/'initialization.json',dict(utc=time.time(),pid=os.getpid()))
     env.speed_config=dict(ExpertPositionBridge.speed_scheme);rows=[]
-    for case in plan['cases']:
-        result=trial(env,lease,output/case['name'],case['spec'],{},player,session['expert_checkpoint'],
-                     expert_speed=ExpertPositionBridge.speed_scheme,video=False,capture_dataset=False)
-        rows.append(dict(case=case['name'],result=result));atomic_json(output/'results.json',rows)
+    try:
+        for case in plan['cases']:
+            result=trial(env,lease,output/case['name'],case['spec'],{},player,session['expert_checkpoint'],
+                         expert_speed=ExpertPositionBridge.speed_scheme,video=False,capture_dataset=False)
+            rows.append(dict(case=case['name'],result=result));atomic_json(output/'results.json',rows)
+    except Exception:
+        atomic_json(output/'worker_failure.json',dict(utc=time.time(),traceback=traceback.format_exc()))
+        traceback.print_exc();sys.stdout.flush();sys.stderr.flush()
+        # Kit's interpreter teardown can hang after a Python error. The finite
+        # parent owns/reaps this worker; persist the first error before exit.
+        os._exit(1)
     atomic_json(output/'result.json',dict(software_complete=True,cases=len(rows),utc=time.time()))
     exit_completed_kit_worker(output)
+
+
+def positive_control(base, session, cfg, spec):
+    """Retry only technical failures of the same already-opened expert case."""
+    paths=[base/'expert_positive_native', *[base/f'expert_positive_native_attempt{i:02d}'
+           for i in range(2,cfg['max_technical_attempts']+1)]]
+    for positive in paths:
+        if not positive.exists():
+            positive.mkdir(exist_ok=False)
+            atomic_json(positive/'session.json',dict(session,execution_backend=cfg['execution_backend']))
+            atomic_json(positive/'plan.json',dict(cases=[dict(name='expert_positive',spec=spec)]))
+            launch([sys.executable,'-m','tools.vitacformer','expert-worker','--root',str(positive)],
+                   positive,session,cfg['limits'])
+        result=positive/'expert_positive/result.json'
+        if result.exists() and read_json(result).get('software_complete'):
+            if not read_json(result).get('success'):
+                raise RuntimeError('Expert positive completed without strict success: '+str(result))
+            atomic_json(base/'expert_positive_acceptance.json',dict(result=str(result),
+                strict_success=True,execution_backend=cfg['execution_backend']))
+            return
+    raise RuntimeError('Native expert positive control technically incomplete; all attempts retained')
 
 
 def run(root,configuration):
@@ -175,14 +204,7 @@ def run(root,configuration):
     elif stage=='development':specs=registration['development']
     else:raise ValueError('Explicit development or test stage required')
     if stage=='development':
-        positive=base/'expert_positive_native'
-        if not (positive/'result.json').exists():
-            positive.mkdir(exist_ok=False)
-            positive_session=dict(session,execution_backend=cfg['execution_backend'])
-            atomic_json(positive/'session.json',positive_session)
-            atomic_json(positive/'plan.json',dict(cases=[dict(name='expert_positive',spec=specs[0])]))
-            receipt=launch([sys.executable,'-m','tools.vitacformer','expert-worker','--root',str(positive)],positive,session,cfg['limits'])
-            if not (positive/'result.json').exists():raise RuntimeError('Expert positive control technically incomplete: '+str(receipt))
+        positive_control(base,session,cfg,specs[0])
     complete={};attempts=[]
     # One physical wave per family: both policies see the same native task batch.
     for index,spec in enumerate(specs):

@@ -21,3 +21,27 @@
 真实样本32步调试拟合与三头梯度非零检查通过，调试权重弃用；真实完整示范、交权后及2动作槽短尾通过NativeLane/PoolDataset输入逐元素核验，RGB/本体/触觉最大差均0。未来标签扰动不改变无后验部署预测。40项相关聚焦检查通过。
 
 已在任何新终测观测前登记291129000–291129031共32新family，1525份历史登记/data/manifest元数据无seed重叠；原64终测结果与轨迹未读。技术错误最多同机会3次尝试，完整物理结果不重跑或替换家族。
+
+论文与公开实现口径：正式来源为 [RSS XXII p129](https://www.roboticsproceedings.org/rss22/p129.html)，作者固定提交与许可证见 `third_party/vitacformer/UPSTREAM.json`。论文四路画面（顶置双目180×320与两路腕部256×280）、双臂/双手/颈部和十指力/力矩，迁移为本机三路RGB统一180×320、单手五指局部三轴力、29维实关节命令。无补零伪造第二手、力矩或第四相机。历史6帧按10Hz、触觉历史/预测各18帧按30Hz、100槽命令以60Hz原生时钟监督；未来触觉窗含当前帧。所有29个关节均为本机活动轴，关节顺序与限位从源HDF5元数据核对。深度、旧DINO及物体/孔真值不进入新策略。
+
+论文写Adam与末端位置/旋转辅助损失；固定公开代码实际使用AdamW以及动作L1+10KL+触觉L1，本轮遵循后者，不加入自己的姿态辅助项。公开book-flip示例2000总轮/前75绝对轮不当作插销原实验记录；本轮预登记60轮/45教师轮。共享ResNet-18通用ImageNet初始化，其余seed0新初始化。保持512隐藏、3200前馈、8头、4编码/7解码、100动作槽。禁用未使用注意力权重返回以允许PyTorch选择算子，不宣称与作者环境逐位相同。
+
+训练/验证保持原池256/6轨迹与family划分，包含旧未位移示范的原布局标记；正确布局24条均在训练中，合法tick共7698。原始400仅保护核验，不整体并入训练。源专家命令与原池numeric.pt逐tick核对；学生前缀只提供真实因果观测，交权过渡与非专家tick不作动作监督。动作与未来力分别使用各自时间网格和专家连续区间mask。padding不参与L1，无效教师槽使用预测值。统计只从训练family的有效样本拟合；动作相对该次规划真实q_t，在线先逐块还原绝对目标再按绝对执行tick作作者反向指数时间聚合。
+
+从干净检出复跑须先按原项目安装Isaac Lab/原生任务依赖，并恢复本机列明的受保护轨迹与冻结B完整前后端，不下载作者示范或任务权重。当前机器入口为`.venv_isaacsim/bin/python`，PyTorch2.7.0+cu128/torchvision0.22.0+cu128，其余依赖见`requirements-vitacformer.txt`。所有阶段采用新独立outputs run，不能覆盖本轮已消耗session。示例（`RUN`和`OWNER`均替换为新路径，有限小时数显式提供）：
+
+```bash
+python -m pip install -r requirements-vitacformer.txt
+python -m tools.vitacformer session --root RUN --session-root RUN/prepare_owner01 --phase prepare --hours 4
+python -m tools.tight_project prepare --job RUN/prepare_owner01/job.json
+python -m tools.vitacformer register --root RUN --plan configs/vitacformer_evaluation.json
+python -m tools.vitacformer session --root RUN --session-root RUN/train_owner01 --phase train --hours 36
+python -m tools.tight_project train --job RUN/train_owner01/job.json
+python -m tools.vitacformer session --root RUN --session-root RUN/dev_owner01 --phase development --hours 4
+python -m tools.tight_project evaluate --job RUN/dev_owner01/job.json
+python -m tools.vitacformer session --root RUN --session-root RUN/test_owner01 --phase test --hours 12
+python -m tools.tight_project evaluate --job RUN/test_owner01/job.json
+python -m tools.vitacformer report --root RUN
+```
+
+恢复只在确实技术中断且完整恢复态可用时，用新owner、原截止内的有限session并对`session --phase train`增加`--resume`；模型、AdamW、更新计数与调度公式、epoch打乱/游标、CPU/CUDA/NumPy/Python RNG、逐锚点覆盖与部分轮统计一起恢复，未落盘尾更新单列弃用。正式完成后禁止重启本轮训练。
