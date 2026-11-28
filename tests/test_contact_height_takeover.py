@@ -4,7 +4,7 @@ import h5py
 import numpy as np
 import pytest
 
-from tools.tight_fresh_report import audit_trigger_case
+from visuotactile.takeover_audit import audit_trigger_case
 from tools import tight_fresh_stage_takeover as stage
 from visuotactile.takeover_trigger import (
     CONTACT_HEIGHT_VERSION, VERSION, ContactHeightTrigger, StableGraspTrigger,

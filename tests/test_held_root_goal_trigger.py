@@ -86,7 +86,7 @@ def test_strict_registered_profile_cannot_relax_distance_or_add_orientation_filt
 
 
 def test_two_lanes_match_singleton_and_closed_hdf5_replay_without_cross_lane_state(tmp_path):
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile.batched_controller import lane_tree
     triggers=[make_trigger(config(),NEVER_FALLBACK) for _ in range(2)]
     single=[make_trigger(config(),NEVER_FALLBACK) for _ in range(2)]

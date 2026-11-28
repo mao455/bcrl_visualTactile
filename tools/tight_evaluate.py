@@ -56,8 +56,19 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--output",type=Path,required=True)
     a=p.parse_args()
+    from contextlib import ExitStack
     from visuotactile.paired_execution import install
-    install(a.output)
-    run(a.output)
+    plan = read(a.output/'plan.json')
+    with ExitStack() as scopes:
+        if plan.get('paired_queue'):
+            from tools.tight_paired_collection import pairing_scope
+            scopes.enter_context(pairing_scope(plan, a.output,
+                reset_specifications=[case['spec'] for case in plan['cases']]))
+        else:
+            install(a.output)
+        if plan.get('expert_permission') is False:
+            from visuotactile.policy_scope import no_expert_scope
+            scopes.enter_context(no_expert_scope(a.output, plan['batch']['lanes']))
+        run(a.output)
 
 if __name__=="__main__":main()

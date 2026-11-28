@@ -107,7 +107,7 @@ def write_capture(directory,rows,trigger,switch,*,success=False):
 
 @pytest.mark.parametrize('ending',['never_held','before_minimum','without_recheck','same_tick_terminal','true_student_success'])
 def test_native_end_never_creates_fallback_or_conflates_goal_success_and_takeover(tmp_path,ending):
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     n=110 if ending=='before_minimum' else 120 if ending in ('same_tick_terminal','true_student_success') else 601
     trigger=make_trigger(config(),NEVER_FALLBACK);rows=[]
     for tick in range(n):
@@ -127,7 +127,7 @@ def test_native_end_never_creates_fallback_or_conflates_goal_success_and_takeove
 
 
 def test_shared_singleton_batch_and_saved_audit_agree_without_reading_expert_future(tmp_path):
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile.batched_controller import lane_tree
     singles=[make_trigger(config(delay),NEVER_FALLBACK) for delay in (60,120)]
     batches=[make_trigger(config(delay),NEVER_FALLBACK) for delay in (60,120)]
@@ -221,7 +221,7 @@ def test_expansion_registration_pins_minimum_delay_and_never_fallback(setup_regi
 def test_completed_collection_review_uses_rechecked_boundary_not_first_held(setup_registry,monkeypatch,schedule,switch):
     from test_batch_collection_review import completed_mixed,numeric
     from tools import tight_batch_collection_review as review
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile.compact import sha256
     root=completed_mixed(setup_registry,monkeypatch)
     plan=json.loads((root/'plan.json').read_text());case=next(c for c in plan['cases'] if c['name']=='near')
@@ -250,7 +250,7 @@ def test_completed_collection_review_uses_rechecked_boundary_not_first_held(setu
 
 
 def test_held0_terminal_after_first_window_does_not_create_expert_action(tmp_path):
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from tools.tight_collection_summary import held_recheck
     trigger=make_trigger(config(0),NEVER_FALLBACK)
     rows=[observation(tick) for tick in range(60)]

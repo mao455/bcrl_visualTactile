@@ -231,7 +231,7 @@ def test_owner_census_separates_execution_verification_and_admission(tmp_path):
 
 def test_admission_persists_status_without_destroying_audited_result_bytes(tmp_path,monkeypatch):
     from tools.tight_fresh_batch_run import admit_capture
-    import tools.tight_fresh_report as reports
+    import visuotactile.takeover_audit as reports
     import tools.tight_fresh_stage_takeover as stages
     import visuotactile.state_benchmark as benchmark
     from visuotactile.compact import sha256

@@ -40,3 +40,5 @@
 `MANIFEST.json`对包内每个文件记录SHA、大小与原机相对路径；所有引用为真实已有结果。
 全项目分配块快照包含SQLite自身的排除规则，索引/报告/轻量导出在快照之后生成；`delivery_accounting.json`单列交付体积，不能把它当作又一次清理释放。
 完整逐文件birth/mtime快照本机为`audit根/disk_before.sqlite`与`disk_after.sqlite`；round2基线为`outputs/maintenance_20261123/round2`。
+
+2026-11-29：重复源码快照已实际删除。数值结果、模型/数据身份保持；逐文件原始 SHA 与固定历史源码链接见 [RETIRED_SNAPSHOTS.json](RETIRED_SNAPSHOTS.json)。

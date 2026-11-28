@@ -46,3 +46,5 @@ python scripts/tight_correction_20261127/verify_published.py
 25份重复历史源码快照已退役，科学数值与原SHA保留，两个历史验证器通过显式Gitblob回退复核；
 5个一次性工具也已退役，精确身份见删除清单。其他历史证据不因文件名含failed而删除。
 只发布大仓`mao455/bcrl_visualTactile`既有`feature/tight-state-foundation`；第二仓持续冻结、本轮零写入。
+
+2026-11-29：重复源码快照已实际删除。数值结果、模型/数据身份保持；逐文件原始 SHA 与固定历史源码链接见 [RETIRED_SNAPSHOTS.json](RETIRED_SNAPSHOTS.json)。

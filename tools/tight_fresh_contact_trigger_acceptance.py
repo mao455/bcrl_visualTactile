@@ -14,7 +14,7 @@ import subprocess
 import h5py
 import numpy as np
 
-from tools.tight_fresh_report import audit_trigger_case
+from visuotactile.takeover_audit import audit_trigger_case
 from tools.tight_fresh_stage_takeover import NEVER_FALLBACK
 from visuotactile.compact import sha256
 from visuotactile.takeover_trigger import CONTACT_HEIGHT_VERSION, VERSION, make_trigger, stable_windows
@@ -142,7 +142,7 @@ def audit(collection):
             schedule_before_recorded_end=sum(c['replay_variants'][key]['scheduled_before_recorded_end'] for c in selected))
             for key in cases[0]['replay_variants']})
     sources = ['tools/tight_fresh_contact_trigger_acceptance.py', 'visuotactile/takeover_trigger.py',
-        'tools/tight_fresh_stage_takeover.py', 'tools/tight_fresh_report.py', 'visuotactile/state_benchmark.py']
+        'tools/tight_fresh_stage_takeover.py', 'visuotactile/takeover_audit.py', 'visuotactile/state_benchmark.py']
     return dict(version='actual_student_prefix_contact_trigger_acceptance_v1', passed=True,
         source_collection=collection.name, source_plan_sha256=sha256(collection/'plan.json'),
         source_result_sha256=sha256(collection/'result.json'), source_sha256={p: sha256(p) for p in sources},

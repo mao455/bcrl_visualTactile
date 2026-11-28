@@ -85,7 +85,7 @@ def test_no_near_state_means_no_takeover_even_after_original_timeout_and_bad_con
 
 
 def test_per_lane_current_transition_matches_saved_hdf5_replay_and_rejects_goal_tamper(tmp_path):
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile.batched_controller import lane_tree
     triggers=[make_trigger(config(),NEVER_FALLBACK) for _ in range(2)]
     observations=[[],[]];switches=[None,None]

@@ -91,7 +91,7 @@ def test_actual_trigger_audit_category_matches_admission_classifier(stage):
 def test_saved_record_audit_and_classifier_share_adaptive_category(tmp_path,monkeypatch):
     import h5py
     from types import SimpleNamespace
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from tools.tight_fresh_stage_takeover import classify
     import visuotactile.takeover_trigger as trigger_module
     receipt=dict(configuration=profile('contact'),trigger_completed_tick=109)

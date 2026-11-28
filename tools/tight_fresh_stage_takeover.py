@@ -208,7 +208,7 @@ def classify(result, audit):
 def run(output):
     """Wrap existing runner only to guard/audit; the same trial performs every action."""
     from tools.tight_fresh_rollouts import run as existing_run
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile import state_benchmark
     output = Path(output).resolve()
     plan = read(output / 'plan.json')

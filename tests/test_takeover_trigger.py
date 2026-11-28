@@ -67,7 +67,7 @@ def test_offline_window_and_causal_online_agree_after_reference_available():
 
 def test_recorded_trigger_audit_rejects_receipt_and_actual_boundary_changes(tmp_path):
     import copy,h5py
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     config=dict(version=VERSION,delay_ticks=0)
     trigger=StableGraspTrigger(config,80)
     rows=[sample(t) for t in range(70)]

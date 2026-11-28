@@ -205,7 +205,7 @@ def prepare_pilot():
 def targeted_takeover_worker(output, plan):
     """Small registered current-own training captures via the existing consumer."""
     from tools import tight_fresh_batch_run as runner
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile.adaptive_takeover import profile
     from visuotactile.state_benchmark import dagger_configuration
     from visuotactile.paired_execution import install
@@ -246,7 +246,7 @@ def takeover_worker(output,plan):
     if plan.get('stage_takeover_contract') == 'current_targeted_correction_v1':
         return targeted_takeover_worker(output, plan)
     from tools import tight_fresh_batch_run as runner
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from visuotactile.takeover_trigger import validate_trigger
     from visuotactile.paired_execution import install
     def validate(p):

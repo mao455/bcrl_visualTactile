@@ -16,7 +16,7 @@ def test_approach_trigger_requires_real_near_moving_fingers_and_replays_hdf5(tmp
     import h5py
     from visuotactile.grasp_curriculum import APPROACH
     from visuotactile.takeover_trigger import make_trigger
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from tools.tight_fresh_stage_takeover import classify
     pose=np.array([0,0,.5,1,0,0,0.]);zero=np.zeros((2,5,3))
     for close_at in (40,57):
@@ -81,7 +81,7 @@ def test_causal_loss_switch_between_plans_and_no_rotation_veto(tmp_path):
     assert trigger.reason=='recent_two_finger_contact_lost'
     with pytest.raises(ValueError):trigger.observe(71,pose,palm,zero)
     import h5py
-    from tools.tight_fresh_report import audit_trigger_case
+    from visuotactile.takeover_audit import audit_trigger_case
     from tools.tight_fresh_stage_takeover import classify
     with h5py.File(tmp_path/'numeric.h5','w') as f:
         t=f.create_group('episode/transition')

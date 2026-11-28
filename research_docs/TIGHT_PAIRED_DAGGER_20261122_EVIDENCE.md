@@ -25,8 +25,8 @@
 
 | 证据 | 文件 |
 | --- | --- |
-| 总实验合同、采样分布、固定家族与阶段规则 | [experiment.json](evidence/tight_paired_dagger_20261122_01/files/configs/experiments/paired_dagger_20261122/experiment.json) |
-| 总冻结登记 | [registration.json](evidence/tight_paired_dagger_20261122_01/files/outputs/visuotactile/run/tight_paired_dagger_20261122_01/registration.json) |
+| 总实验合同、采样分布、固定家族与阶段规则 | [experiment.json](https://github.com/mao455/bcrl_visualTactile/blob/3e35af17f1c9dd418f3f4da829b44ac01fd444e3/configs/experiments/paired_dagger_20261122/experiment.json) |
+| 总冻结登记 | [registration.json](https://github.com/mao455/bcrl_visualTactile/blob/3e35af17f1c9dd418f3f4da829b44ac01fd444e3/configs/experiments/paired_dagger_20261122/experiment.json) |
 | 新增家族登记与历史使用去重 | [training_expansion_registry_admission01.json](evidence/tight_paired_dagger_20261122_01/files/outputs/visuotactile/run/tight_paired_dagger_20261122_01/training_expansion_registry_admission01.json) |
 | 碰撞合法性导致的家族替换修订 | [training_family_admission_amendment.json](evidence/tight_paired_dagger_20261122_01/files/outputs/visuotactile/run/tight_paired_dagger_20261122_01/training_family_admission_amendment.json) |
 | 原始采集规则与机会登记 | [registration.json](evidence/tight_paired_dagger_20261122_01/files/outputs/visuotactile/run/tight_paired_dagger_20261122_01/collection/registration.json) |

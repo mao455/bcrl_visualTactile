@@ -25,3 +25,5 @@ python scripts/tight_entry_final24_20261122/verify_published.py
 这些命令不运行推理、仿真或训练。重新计算 URDF/FK 和补充屏幕需要项目环境及本机原始数据；源码与源身份全部保存，不应重启已完成的实验。
 
 已确认重复的源码快照已退役；原文件身份、唯一当前路径与历史 Git blob 见 [退役源码映射](retired_source_paths.json)。旧科学数据及原 SHA 清单保持，核验入口按映射读取原 Git blob。
+
+2026-11-29：重复源码快照已实际删除。数值结果、模型/数据身份保持；逐文件原始 SHA 与固定历史源码链接见 [RETIRED_SNAPSHOTS.json](RETIRED_SNAPSHOTS.json)。

@@ -10,7 +10,7 @@ from test_held_near_goal_trigger import observation, stacked
 from test_training_expansion import setup_registry, write, entry_for
 from tools import tight_batch_collection_review as review
 from tools import tight_fresh_stage_audit as stage
-from tools.tight_fresh_report import audit_trigger_case
+from visuotactile.takeover_audit import audit_trigger_case
 from visuotactile.takeover_trigger import make_trigger, observe_transition, NEVER_FALLBACK
 from visuotactile.training_expansion import COLLECTION_CONTRACT, schedule_trigger
 

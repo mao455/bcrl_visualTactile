@@ -39,9 +39,9 @@
 
 ## 采样修复及实际训练准入
 
-[anchor_sampling.py](../visuotactile/anchor_sampling.py) 新增 `grasp_random_legal_cover_native_entry_v2`：先执行完全相同的旧随机采样和覆盖补齐，再为每条纠偏追加 `floor(first_legal/12)*12`，已有则去重。只放行这个确切原生入口，不任意放行其他无标签 anchor。随机 anchor 增广继续保留，原始非纠偏轨迹的采样不变。
+[anchor_sampling.py](https://github.com/mao455/bcrl_visualTactile/blob/3e35af17f1c9dd418f3f4da829b44ac01fd444e3/visuotactile/anchor_sampling.py) 新增 `grasp_random_legal_cover_native_entry_v2`：先执行完全相同的旧随机采样和覆盖补齐，再为每条纠偏追加 `floor(first_legal/12)*12`，已有则去重。只放行这个确切原生入口，不任意放行其他无标签 anchor。随机 anchor 增广继续保留，原始非纠偏轨迹的采样不变。
 
-[entry_exposure.py](../visuotactile/entry_exposure.py) 的 `EntryLedger` 从生产 `labels(...,24)` 取入口前 12 槽的实际合法 mask。贡献只来自精确原生入口、正监督 mask 与提交槽；同一 optimizer step 内重复 identity/tick 只计一次。生产 B2 训练在 `execute_update` 成功返回后推进更新号与 ledger，台账随 checkpoint 保存、恢复，并参与选模准入。祖先、未提交中断更新、较晚 anchor 对同一绝对 tick 的覆盖都不能补入口年龄。
+[entry_exposure.py](https://github.com/mao455/bcrl_visualTactile/blob/3e35af17f1c9dd418f3f4da829b44ac01fd444e3/visuotactile/entry_exposure.py) 的 `EntryLedger` 从生产 `labels(...,24)` 取入口前 12 槽的实际合法 mask。贡献只来自精确原生入口、正监督 mask 与提交槽；同一 optimizer step 内重复 identity/tick 只计一次。生产 B2 训练在 `execute_update` 成功返回后推进更新号与 ledger，台账随 checkpoint 保存、恢复，并参与选模准入。祖先、未提交中断更新、较晚 anchor 对同一绝对 tick 的覆盖都不能补入口年龄。
 
 预测窗口仍为 24 tick、提交仍为前 12 tick，控制仍为 60 Hz、规划仍为 5 Hz。A 监督实际到达位置 `q_reached`；B 监督实际专家最终绝对命令 `u_expert`。两组保留完整真实学生历史，prefix、两个切换过渡 tick、padding 均屏蔽 loss；网络、目标、专家裁剪、可达投影和执行器规则保持原合同。
 

@@ -14,7 +14,7 @@ import h5py
 import numpy as np
 
 from tools.tight_fresh_phases import authority_phases, first
-from tools.tight_fresh_report import audit_trigger_case
+from visuotactile.takeover_audit import audit_trigger_case
 from tools.tight_fresh_stage_takeover import classify, validate_plan, CONTACT_HEIGHT_CONTRACT
 from visuotactile.compact import sha256
 from visuotactile.takeover_trigger import stable_windows, contact_height_windows

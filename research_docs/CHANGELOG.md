@@ -1,3 +1,7 @@
+## 2026-11-29 清理 Tight-Insertion 与 ViTacFormer 迁移授权
+
+用户附件明确授权实际清理→固定作者版本迁移→从头训练→新32家族与冻结B配对64机会→发布大仓目标分支。清理已真实验收，正式新训练/评估尚未执行；不重启历史run或读取封存64。最新报告：VITACFORMER_TIGHT_REPRODUCTION_20261129.md。第二仓继续零写入。
+
 2026-11-27：一次性Tight探针与25份重复源码快照按[删除清单](evidence/tight_correction_20261127_01/audit/retired_paths.csv)退役；下文创建记录为历史事实，不代表当前可用入口。当前正式运行与结果见[Tight修正报告](TIGHT_CORRECTION_20261127.md)。
 
 ## 2026-11-22 — 原生入口训练及96例开发证据发布

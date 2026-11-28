@@ -74,7 +74,7 @@ def prepare_aggregate(root, collection, output):
         validate_collection_plan(plan)
     triggered_cases={c['name'] for c in plan['cases'] if c.get('dagger',{}).get('trigger') is not None}
     if triggered_cases:
-        from tools.tight_fresh_report import audit_trigger_case
+        from visuotactile.takeover_audit import audit_trigger_case
         for row in read(collection/'results.json'):
             if row['case'] in triggered_cases and row['result'].get('legal'):
                 audit_trigger_case(collection/row['case'],row['result'])

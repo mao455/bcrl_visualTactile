@@ -58,7 +58,7 @@ def test_new_fixed_family_binding_reaches_capture_and_accepted_entry(setup_regis
     atomic_json(directory/'result.json',result)
     monkeypatch.setattr('visuotactile.state_benchmark.audit_dagger_capture',
         lambda directory,pair:dict(passed=True,result_sha256=sha256(directory/'result.json')))
-    monkeypatch.setattr('tools.tight_fresh_report.audit_trigger_case',
+    monkeypatch.setattr('visuotactile.takeover_audit.audit_trigger_case',
         lambda *args:pytest.fail('A fixed opportunity must not call causal contact trigger audit'))
     seen=[]
     def load_record(entry,include_geometry):
@@ -90,7 +90,7 @@ def test_expansion_contact_case_audits_actual_trigger_and_rejects_changed_bindin
     calls=[];trigger_audit=dict(receipt='actual_observed_window')
     def audit(directory,observed):
         calls.append((directory,observed));return trigger_audit
-    monkeypatch.setattr('tools.tight_fresh_report.audit_trigger_case',audit)
+    monkeypatch.setattr('visuotactile.takeover_audit.audit_trigger_case',audit)
     monkeypatch.setattr('tools.tight_fresh_stage_takeover.classify',
         lambda result,audit:'verified_contact_category' if audit is trigger_audit else pytest.fail('Lost actual trigger audit'))
     name,category,receipt=classify_capture(output/case['name'],case,result,plan)
