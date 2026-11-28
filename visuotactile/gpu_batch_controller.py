@@ -5,6 +5,7 @@ objects retain independent episode state; GPU tensors never alias another lane's
 mutable history. The only host control ticket is episode/step/task validity.
 """
 import torch
+import time
 
 from .batched_controller import BatchedResidualController, lane_tree, stack_lane_trees
 from .continuous_vision import frame_features, read_batch
@@ -18,8 +19,12 @@ PROFILE = 'gpu_observation_history_control_v1'
 class MultiPolicyController:
     """Reuse A/B weights while each assigned lane retains independent memory."""
     def __init__(self,saved,metadata,dino,count,**kwargs):
-        self.models={role:GPUBatchedResidualController(value,metadata,dino,count,**kwargs)
+        from .vitac_controller import ViTacBatchedController
+        self.models={role:(ViTacBatchedController(value,metadata,dino,count,**kwargs)
+                          if value.get('policy_kind')=='vitacformer' else
+                          GPUBatchedResidualController(value,metadata,dino,count,**kwargs))
                      for role,value in saved.items()}
+        self.has_vitac=any(value.get('policy_kind')=='vitacformer' for value in saved.values())
         self.roles=[None]*count; self.visual_frames=[0]*count; self.count=count
         self.dino=dino;self.vision_microbatch=kwargs.get('vision_microbatch',2)
         self.vision_tail_profile=kwargs.get('vision_tail_profile')
@@ -36,6 +41,35 @@ class MultiPolicyController:
         commands=packet['actuator_target_rad'].clone()
         ids=[i for i,running in enumerate(active) if running]
         if not ids:return commands
+        if self.has_vitac:
+            legacy=[i for i in ids if getattr(self.models[self.roles[i]],'policy_kind',None)!='vitacformer']
+            features=None;vision_wall=0.
+            if legacy:
+                torch.cuda.synchronize();vision_started=time.perf_counter()
+                first=next(c for c in self.models.values() if getattr(c,'policy_kind',None)!='vitacformer')
+                features=self.dino.forward_lanes(packet['image'][legacy,:,:3].to(first.device),vision_microbatch=self.vision_microbatch)
+                torch.cuda.synchronize();vision_wall=time.perf_counter()-vision_started
+                from .models.native_vision import vision_lane_budget
+                work=vision_lane_budget(len(legacy),self.vision_microbatch,vision_tail_profile=self.vision_tail_profile)
+                for key in ('real_lanes','processed_images','padding_lanes'):self.shared_vision_work[key]+=work[key]
+                self.shared_vision_work['calls']+=work['forward_features_calls']
+            positions={lane:i for i,lane in enumerate(legacy)}
+            for role,controller in self.models.items():
+                mask=[running and assigned==role for running,assigned in zip(active,self.roles)]
+                if not any(mask):continue
+                kwargs={} if getattr(controller,'policy_kind',None)=='vitacformer' else dict(current_features=features[[positions[i] for i,v in enumerate(mask) if v]])
+                torch.cuda.synchronize();role_started=time.perf_counter()
+                proposed=controller.act(packet,diagnostics,mask,**kwargs);commands[mask]=proposed[mask].to(commands.device)
+                torch.cuda.synchronize();role_wall=time.perf_counter()-role_started
+                for lane,running in enumerate(mask):
+                    if not running:continue
+                    c=controller.lanes[lane]
+                    if not hasattr(c,'comparison_timings'):c.comparison_timings=[]
+                    c.comparison_timings.append(dict(role_control_s=role_wall,
+                        separate_dino_s=vision_wall if lane in legacy else 0.,
+                        active_role_lanes=sum(mask),active_dino_lanes=len(legacy)))
+            for lane in ids:self.visual_frames[lane]+=1
+            return commands
         first=next(iter(self.models.values()))
         kwargs=dict(vision_microbatch=self.vision_microbatch)
         if self.vision_tail_profile is not None:kwargs['vision_tail_profile']=self.vision_tail_profile
@@ -57,7 +91,7 @@ class MultiPolicyController:
 
     def vision_execution_report(self):
         reports={role:c.vision_execution_report() for role,c in self.models.items()}
-        if sum(r['real_lanes'] for r in reports.values())!=self.shared_vision_work['real_lanes']:
+        if not self.has_vitac and sum(r['real_lanes'] for r in reports.values())!=self.shared_vision_work['real_lanes']:
             raise ValueError('Shared DINO and per-role consumed frames differ')
         return dict(version=PROFILE,roles=reports,
             **self.shared_vision_work)

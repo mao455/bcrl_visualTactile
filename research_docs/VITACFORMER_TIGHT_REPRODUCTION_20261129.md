@@ -1,6 +1,6 @@
 # ViTacFormer 在 Tight-Insertion 上的公开实现迁移复现
 
-当前完成清理与真实主线验收；ViTacFormer 正式训练和新32家族配对评估尚未执行，尚无新策略闭环成绩或晋升。
+清理与真实主线验收已完成并单独提交 `8a286d26`。ViTacFormer 正式训练正在执行；新32家族配对终测尚未打开，尚无新策略正式闭环成绩或晋升。
 
 清理前基点为 `3e35af17f1c9dd418f3f4da829b44ac01fd444e3`，本地与目标远端头一致、工作树干净；实际 push URL 为 `https://github.com/mao455/bcrl_visualTactile.git`，仅允许目标 `feature/tight-state-foundation`，第二仓持续冻结。
 
@@ -14,4 +14,10 @@
 
 删除中断与110份旧非保护载荷SHA未持久化的限制见[证据索引](evidence/vitacformer_migration_20261129_01/README.md)；路径、inode和大小可追溯，不伪造缺失SHA。
 
-下一阶段固定上游 [RoboVerseOrg/ViTacFormer@d947882](https://github.com/RoboVerseOrg/ViTacFormer/tree/d94788272b5f5e18a80bf62e3e5d51e7d2581d77)，清理以独立提交记录后才开始方法实现。
+已固定上游 [RoboVerseOrg/ViTacFormer@d947882](https://github.com/RoboVerseOrg/ViTacFormer/tree/d94788272b5f5e18a80bf62e3e5d51e7d2581d77)，清理独立提交后开始方法实现。
+
+正式预算已在看开发表现前锁定：seed0，256条/56训练family/60928合法锚点，6条/6验证family/1843锚点；有效batch128、微批32，60次完整遍历/28560成功更新，其中45轮教师未来触觉、15轮预测未来触觉。主结果固定末轮；不据开发/终测更换模型。实测纯计算约5.80h，不含I/O、验证、落盘及等待。
+
+真实样本32步调试拟合与三头梯度非零检查通过，调试权重弃用；真实完整示范、交权后及2动作槽短尾通过NativeLane/PoolDataset输入逐元素核验，RGB/本体/触觉最大差均0。未来标签扰动不改变无后验部署预测。40项相关聚焦检查通过。
+
+已在任何新终测观测前登记291129000–291129031共32新family，1525份历史登记/data/manifest元数据无seed重叠；原64终测结果与轨迹未读。技术错误最多同机会3次尝试，完整物理结果不重跑或替换家族。

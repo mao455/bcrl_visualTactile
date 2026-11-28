@@ -36,6 +36,8 @@ def verify_registered_layout(env, cases, output, *, lane_indices=None):
 
 def reset_registered_sampler(base, plan, directory, *, identity):
     """Explicit paired-case noise opt-in; default persistent queue state is unchanged."""
+    if getattr(base,'deterministic',False):
+        return None
     if 'sampler_episode_seed' not in plan:
         return None
     seed = plan['sampler_episode_seed']

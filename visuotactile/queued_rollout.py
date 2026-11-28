@@ -334,8 +334,21 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 def combine(get):
                     template=get(controller.lanes[next(iter(locals_))])
                     return torch.cat([get(controller.lanes[i]) if i in locals_ else torch.zeros_like(template) for i in range(n)])
-                diagkeys=controller.lanes[next(iter(locals_))].residual_diagnostics
-                diag={k:combine(lambda c:c.residual_diagnostics[k].reshape(1) if c.residual_diagnostics[k].ndim==0 else c.residual_diagnostics[k]) for k in diagkeys}
+                # Native policies have no residual head. Preserve each legacy
+                # diagnostic and give absent fields zero storage only; native
+                # traces omit them and never consume them as policy inputs.
+                diagkeys=set().union(*(controller.lanes[i].residual_diagnostics for i in locals_))
+                diag={}
+                for key in diagkeys:
+                    template=next(controller.lanes[i].residual_diagnostics[key] for i in locals_
+                                  if key in controller.lanes[i].residual_diagnostics)
+                    template=template.reshape(1) if template.ndim==0 else template
+                    values=[]
+                    for i in range(n):
+                        value=controller.lanes[i].residual_diagnostics.get(key) if i in locals_ else None
+                        values.append(torch.zeros_like(template) if value is None else
+                                      value.reshape(1) if value.ndim==0 else value)
+                    diag[key]=torch.cat(values)
                 shared=snapshot(dict(obs=recorded_observation(packet,capture=capture),
                     transition=dict(tr,**(dict(observation_after=post_observation(env.research_packet,terminated|truncated)) if capture else {})),
                     terminated=terminated,truncated=truncated,controller=dict(nominal=combine(lambda c:c.nominal),
@@ -347,9 +360,9 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 for lane,running in enumerate(active):
                     if not running:continue
                     c=controller.lanes[lane];case=slots[lane];tick=local_ticks[lane]
-                    local=lane_arrays(shared,lane,n);cpu_c=SimpleNamespace(**local.pop('controller'),contact_gate=c.contact_gate)
+                    local=lane_arrays(shared,lane,n);cpu_c=SimpleNamespace(**local.pop('controller'),contact_gate=c.contact_gate,policy_kind=getattr(c,'policy_kind',None))
                     localtr=local['transition']
-                    if tick%12==0:plans[lane].append(c.plan[0].cpu().numpy().copy())
+                    if tick%getattr(c,'planning_stride',12)==0:plans[lane].append(c.plan[0].cpu().numpy().copy())
                     rows[lane].append(trace_row(cpu_c,localtr,actor_cpu[lane:lane+1],expert_cpu[lane:lane+1]))
                     numeric=dict(obs={k:v for k,v in local['obs'].items() if k not in ('image','depth_m','depth_valid')},
                         transition={k:v for k,v in localtr.items() if k!='observation_after'})

@@ -1,0 +1,167 @@
+--- a/detr/models/detr_vae.py
++++ b/detr/models/detr_vae.py
+@@ -33,7 +33,7 @@
+ 
+ class DETRVAE(nn.Module):
+     """ This is the DETR module that performs object detection """
+-    def __init__(self, backbones, transformer, encoder, state_dim, num_queries, camera_names, use_tactile):
++    def __init__(self, backbones, transformer, encoder, state_dim, num_queries, camera_names, use_tactile, qpos_dim=348, tactile_dim=120):
+         """ Initializes the model.
+         Parameters:
+             backbones: torch module of the backbone to be used. See backbone.py
+@@ -55,8 +55,6 @@
+         self.query_embed = nn.Embedding(num_queries, hidden_dim)
+         self.use_tactile = use_tactile
+ 
+-        qpos_dim = 348
+-        tactile_dim = 120
+         tactile_dim_all = 18 * tactile_dim
+         if backbones is not None:
+             self.input_proj = nn.Conv2d(backbones[0].num_channels, hidden_dim, kernel_size=1)
+@@ -77,7 +75,7 @@
+         # encoder extra parameters
+         self.latent_dim = 32 # final size of latent z # TODO tune
+         self.cls_embed = nn.Embedding(1, hidden_dim) # extra cls token embedding
+-        self.encoder_action_proj = nn.Linear(58, hidden_dim) # project action to embedding
++        self.encoder_action_proj = nn.Linear(state_dim, hidden_dim) # project action to embedding
+         self.encoder_joint_proj = nn.Linear(qpos_dim, hidden_dim)  # project qpos to embedding
+         self.latent_proj = nn.Linear(hidden_dim, self.latent_dim*2) # project hidden state to latent std, var
+         self.register_buffer('pos_table', get_sinusoid_encoding_table(1+1+num_queries, hidden_dim)) # [CLS], qpos, a_seq
+@@ -100,6 +98,7 @@
+         is_pad=None,
+         tactile_next=None,
+         use_gt_tactile=None,
++        tactile_future_valid=None,
+     ):
+         """
+         qpos: batch, qpos_dim
+@@ -146,7 +145,7 @@
+             # Image observation features and position embeddings
+             all_cam_features = []
+             all_cam_pos = []
+-            assert len(self.camera_names)==4
++            assert image.shape[1] == len(self.camera_names)
+             for cam_id, cam_name in enumerate(self.camera_names):
+                 features, pos = self.backbones[0](image[:, cam_id]) # HARDCODED
+                 features = features[0] # take the last layer feature
+@@ -173,7 +172,10 @@
+                         raise ValueError(
+                             'tactile_next is required when use_gt_tactile=True'
+                         )
+-                    tactile_pred_input = tactile_next.view(B, T * D)
++                    teacher = tactile_next
++                    if tactile_future_valid is not None:
++                        teacher = torch.where(tactile_future_valid.unsqueeze(-1), teacher, tactile_hat)
++                    tactile_pred_input = teacher.reshape(B, T * D)
+                 else:
+                     tactile_pred_input = tactile_hat.view(B, T * D)
+                 tactile_pred_input = self.input_proj_tactile(tactile_pred_input)
+@@ -279,7 +281,7 @@
+ 
+ 
+ def build(args):
+-    state_dim = 58 # TODO hardcode
++    state_dim = args.action_dim
+ 
+     # From state
+     # backbone = None # from state for now, no need for conv nets
+@@ -301,7 +303,9 @@
+         state_dim=state_dim,
+         num_queries=args.num_queries,
+         camera_names=args.camera_names,
+-        use_tactile = args.use_tactile
++        use_tactile = args.use_tactile,
++        qpos_dim=args.qpos_dim,
++        tactile_dim=args.tactile_dim,
+     )
+ 
+     n_parameters = sum(p.numel() for p in model.parameters() if p.requires_grad)
+--- a/detr/models/position_encoding.py
++++ b/detr/models/position_encoding.py
+@@ -6,7 +6,7 @@
+ import torch
+ from torch import nn
+ 
+-from util.misc import NestedTensor
++from ..util.misc import NestedTensor
+ 
+ import IPython
+ e = IPython.embed
+--- a/detr/models/backbone.py
++++ b/detr/models/backbone.py
+@@ -11,7 +11,7 @@
+ from torchvision.models._utils import IntermediateLayerGetter
+ from typing import Dict, List
+ 
+-from util.misc import NestedTensor, is_main_process
++from ..util.misc import NestedTensor, is_main_process
+ 
+ from .position_encoding import build_position_encoding
+ 
+--- a/detr/models/transformer.py
++++ b/detr/models/transformer.py
+@@ -202,7 +202,7 @@
+         # ==== Self-attention ====
+         q = k = self.with_pos_embed(src, pos)
+         src2 = self.self_attn(q, k, value=src, attn_mask=src_mask,
+-                              key_padding_mask=src_key_padding_mask)[0]
++                              key_padding_mask=src_key_padding_mask, need_weights=False)[0]
+         src = src + self.dropout1(src2)
+         src = self.norm1(src)
+ 
+@@ -226,12 +226,12 @@
+             tactile_token2 = self.cross_attn_1(
+                 query=self.with_pos_embed(tactile_token, tactile_pos),
+                 key=self.with_pos_embed(other_tokens, other_pos),
+-                value=other_tokens)[0]
++                value=other_tokens, need_weights=False)[0]
+             
+             other_tokens2 = self.cross_attn_2(
+                 query=self.with_pos_embed(other_tokens, other_pos),
+                 key=self.with_pos_embed(tactile_token, tactile_pos),
+-                value=tactile_token)[0]
++                value=tactile_token, need_weights=False)[0]
+             
+             tactile_token = tactile_token + self.dropout2(tactile_token2)
+             tactile_token = self.norm2(tactile_token)
+@@ -253,7 +253,7 @@
+         src2 = self.norm1(src)
+         q = k = self.with_pos_embed(src2, pos)
+         src2 = self.self_attn(q, k, value=src2, attn_mask=src_mask,
+-                              key_padding_mask=src_key_padding_mask)[0]
++                              key_padding_mask=src_key_padding_mask, need_weights=False)[0]
+         src = src + self.dropout1(src2)
+         src2 = self.norm4(src)
+         src2 = self.linear2(self.dropout(self.activation(self.linear1(src2))))
+@@ -303,13 +303,13 @@
+                      query_pos: Optional[Tensor] = None):
+         q = k = self.with_pos_embed(tgt, query_pos)
+         tgt2 = self.self_attn(q, k, value=tgt, attn_mask=tgt_mask,
+-                              key_padding_mask=tgt_key_padding_mask)[0]
++                              key_padding_mask=tgt_key_padding_mask, need_weights=False)[0]
+         tgt = tgt + self.dropout1(tgt2)
+         tgt = self.norm1(tgt)
+         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt, query_pos),
+                                    key=self.with_pos_embed(memory, pos),
+                                    value=memory, attn_mask=memory_mask,
+-                                   key_padding_mask=memory_key_padding_mask)[0]
++                                   key_padding_mask=memory_key_padding_mask, need_weights=False)[0]
+         tgt = tgt + self.dropout2(tgt2)
+         tgt = self.norm2(tgt)
+         tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt))))
+@@ -327,13 +327,13 @@
+         tgt2 = self.norm1(tgt)
+         q = k = self.with_pos_embed(tgt2, query_pos)
+         tgt2 = self.self_attn(q, k, value=tgt2, attn_mask=tgt_mask,
+-                              key_padding_mask=tgt_key_padding_mask)[0]
++                              key_padding_mask=tgt_key_padding_mask, need_weights=False)[0]
+         tgt = tgt + self.dropout1(tgt2)
+         tgt2 = self.norm2(tgt)
+         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt2, query_pos),
+                                    key=self.with_pos_embed(memory, pos),
+                                    value=memory, attn_mask=memory_mask,
+-                                   key_padding_mask=memory_key_padding_mask)[0]
++                                   key_padding_mask=memory_key_padding_mask, need_weights=False)[0]
+         tgt = tgt + self.dropout2(tgt2)
+         tgt2 = self.norm3(tgt)
+         tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt2))))

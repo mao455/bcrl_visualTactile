@@ -60,7 +60,7 @@ def lane_metadata(metadata, lane, count, case, pair, dagger, batch):
                     'Shared tiled image product; camera_paths/render_products select this lane'
                     if count > 1 and len(products) == 1 else 'This lane image product')
     value.update(initial_family=case['spec']['family'], dataset_split=case['spec']['split'],
-        policy_checkpoint_sha256=pair['backend_sha256'], batch_execution=batch)
+        policy_checkpoint_sha256=pair.get('checkpoint_sha256',pair.get('backend_sha256')), batch_execution=batch)
     if dagger is not None:
         value.update(dagger=dagger, trajectory_kind='expert_takeover_v1',
             source_identity=case['spec']['source_identity'], complete_student_policy=pair)
@@ -88,8 +88,11 @@ def trace_row(controller, transition, actor, expert):
         retract=take(after['retract_succeeded']), alignment=take(transition['native_alignment_condition']),
         nominal=take(controller.nominal), residual_normalized=take(controller.delta),
         residual_contact_gate=np.asarray(controller.contact_gate),
-        residual_contact_valid=np.asarray(bool(diag['contact_valid'])),
+        residual_contact_valid=np.asarray(bool(diag.get('contact_valid',False))),
         fingertip_distance=np.linalg.norm(take(after['finger_position_w'])-take(after['object_pose_w'])[:3],axis=-1).min())
+    if getattr(controller,'policy_kind',None)=='vitacformer':
+        for key in ('residual_contact_valid','residual_contact_gate'):row.pop(key,None)
+        return row
     for target, source in [('residual_proposed_rad','proposed_rad'),('residual_applied_rad','applied_rad'),
                            ('residual_clip_mask','clip_mask'),('residual_tanh_fraction','tanh_fraction')]:
         row[target] = take(diag[source])
@@ -138,6 +141,9 @@ class _PendingCapture:
 
 def finish_lane(directory, case, pair, saved, rows, plans, reasons, initial, controller,
                 recorder, numeric, writer, dagger, trigger, batch, elapsed, *, defer_capture=False):
+    if saved.get('policy_kind')=='vitacformer':
+        from .vitac_controller import finish_native_policy
+        return finish_native_policy(directory,case,pair,rows,plans,reasons,initial,controller,numeric,writer,batch,elapsed)
     from .native_evaluation import stable_grasp
     from .state_benchmark import residual_episode_metrics, dagger_recovery_coverage
     arrays = {key:np.stack([r[key] for r in rows]) for key in rows[0]}
@@ -162,6 +168,11 @@ def finish_lane(directory, case, pair, saved, rows, plans, reasons, initial, con
         residual_diagnostics=residual_episode_metrics(arrays,output_contract=saved['configuration'].get('output_contract')),
         expert_shadow_computed=dagger is not None, expert_shadow_placeholder_zero=dagger is None)
     timing = controller.inference_metrics()
+    if hasattr(controller,'comparison_timings'):
+        from .vitac_controller import comparison_timing
+        compared=comparison_timing(controller)
+        atomic_json(directory/'comparison_inference_timing.json',compared)
+        result['comparison_inference']={k:v for k,v in compared.items() if k not in ('calls','total_wall_s')}
     atomic_json(directory/'native_inference_timing.json',timing)
     result['native_inference'] = {key:timing[key] for key in
         ('summary','pending_cuda_events','timing_scope','wall_scope','excludes')}

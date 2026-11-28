@@ -1,0 +1,170 @@
+"""Recomputable numeric summaries and lightweight publication of frozen outcomes."""
+import csv
+import gzip
+import json
+from pathlib import Path
+import shutil
+import numpy as np
+from scipy.stats import beta
+from .compact import sha256
+from .training_resources import atomic_json
+from .vitac_data import read_json
+
+
+def write_csv(path,rows):
+    with Path(path).open('w',newline='') as f:
+        keys=list(dict.fromkeys(k for row in rows for k in row))
+        w=csv.DictWriter(f,fieldnames=keys);w.writeheader();w.writerows(rows)
+
+
+def wilson(k,n):
+    z=1.959963984540054;p=k/n;den=1+z*z/n
+    mid=(p+z*z/(2*n))/den;half=z*np.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
+    return [float(max(0,mid-half)),float(min(1,mid+half))]
+
+
+def paired_interval(v,b):
+    delta=np.asarray(v,dtype=np.int8)-np.asarray(b,dtype=np.int8);n=len(delta)
+    if not n:return dict(n=0,paired_difference_pp=None,paired_bootstrap95_pp=None)
+    rng=np.random.default_rng(20261129)
+    draws=np.concatenate([delta[rng.integers(0,n,(10000,n))].mean(1) for _ in range(20)])
+    wins=int((delta==1).sum());losses=int((delta==-1).sum())
+    def cp(k):
+        # Bonferroni intervals for both discordance probabilities: their
+        # simultaneous subtraction is conservative even for a zero bootstrap.
+        return [0. if k==0 else float(beta.ppf(.0125,k,n-k+1)),
+                1. if k==n else float(beta.ppf(.9875,k+1,n-k))]
+    a,c=cp(wins),cp(losses)
+    return dict(n=n,paired_difference_pp=float(delta.mean()*100),
+                paired_bootstrap95_pp=(np.quantile(draws,[.025,.975])*100).tolist(),
+                conservative_paired95_pp=[100*(a[0]-c[1]),100*(a[1]-c[0])],
+                wins=wins,losses=losses,both_success=int((np.asarray(v)&np.asarray(b)).sum()),
+                both_failure=int(((np.asarray(v)==0)&(np.asarray(b)==0)).sum()),
+                method='family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown')
+
+
+def episode_metrics(directory):
+    import h5py
+    p=Path(directory)/'numeric.h5'
+    if not p.exists():return dict(geometry_observed=False)
+    with h5py.File(p) as f:
+        tr=f['episode/transition'];obj=tr['diagnostics_after/object_pose_w'][:]
+        forces=tr['object_contact_force_w'][:];key=tr['native_keypoints_max_dist'][:]
+        before=tr['diagnostics_before/successes'][:];after=tr['diagnostics_after/successes'][:]
+    count=(np.linalg.norm(forces,axis=-1)>.1).sum(-1).min(-1)
+    held=np.zeros(len(obj),bool);run=0
+    if len(obj)>=48:
+        good=(count>=2)&(obj[:,2]>=np.median(obj[24:48,2])+.02)
+        for i,value in enumerate(good):
+            run=run+1 if value else 0;held[i]=run>=12 and i>=47
+    near=held&(key<=.060)&(before==0);gate=(key<=.015)&(before==0)
+    def first(mask):
+        x=np.flatnonzero(mask);return int(x[0]) if len(x) else None
+    return dict(geometry_observed=True,held12=bool(held.any()),first_held_tick=first(held),
+                held_near_hole60=bool(near.any()),first_held_near_hole60_tick=first(near),
+                first_native15mm_gate=bool(gate.any()),first_native15mm_gate_tick=first(gate),
+                native_cumulative10_first_subgoal=bool((after>=1).any()),first_native_subgoal_tick=first(after>=1),
+                minimum_stage0_keypoint_m=float(np.min(key[before==0])) if (before==0).any() else None)
+
+
+def initial_pair_error(left,right):
+    a,b=(read_json(Path(p)/'paired_initial_values.json') for p in (left,right));errors={}
+    for key,x in a['values'].items():
+        x=np.asarray(x);y=np.asarray(b['values'][key])
+        if key.endswith('pose_w'):
+            errors[key+'_position']=float(np.abs(x[:3]-y[:3]).max())
+            errors[key+'_quaternion']=float(min(np.abs(x[3:]-y[3:]).max(),np.abs(x[3:]+y[3:]).max()))
+        else:errors[key]=float(np.abs(x-y).max())
+    return dict(errors=errors,maximum=max(errors.values()),passed=max(errors.values())<=1e-5 and a['legal']==b['legal'],
+                scope='Base-relative observable poses, q/qdot, velocities and initial actuator targets; hidden physics state not claimed identical')
+
+
+def collect(root,stage='final32'):
+    root=Path(root);reg=read_json(root/'evaluation_registration.json');specs=reg['families'] if stage=='final32' else reg['development']
+    out=root/stage;rows=[];pairrows=[];chosen={}
+    for index,spec in enumerate(specs):
+        for role in ('V','B'):
+            for attempt in sorted(out.glob(f'family{index:02d}_attempt*')):
+                result=attempt/f'{role}_{spec["seed"]}'/'result.json'
+                if result.exists() and read_json(result).get('software_complete'):
+                    chosen[(spec['family'],role)]=result;break
+            p=chosen.get((spec['family'],role));r=read_json(p) if p else {}
+            complete=bool(r.get('software_complete'));directory=p.parent if p else None
+            metrics=episode_metrics(directory) if directory and r.get('legal') else dict(geometry_observed=False)
+            reasons=r.get('reasons',{})
+            row=dict(family=spec['family'],seed=spec['seed'],role=role,strict_success=bool(complete and r.get('success')),
+                software_complete=complete,legal=r.get('legal'),technical_incomplete=not complete,
+                steps=r.get('steps'),timeout=bool(reasons.get('timeout')),fall=bool(reasons.get('fall')),
+                other_physical_termination=bool(reasons.get('dropped') or reasons.get('hand_far')),
+                preaction_collision_rejection=bool(complete and not r.get('legal')),result_path=str(p) if p else None,
+                **metrics)
+            rows.append(row)
+        a,b=(chosen.get((spec['family'],role)) for role in ('V','B'))
+        pairing=None
+        if a and b and (a.parent/'paired_initial_values.json').exists() and (b.parent/'paired_initial_values.json').exists():
+            pairing=initial_pair_error(a.parent,b.parent)
+        pairrows.append(dict(family=spec['family'],V_result=str(a) if a else None,B_result=str(b) if b else None,
+                             both_software_complete=bool(a and b),initial_pairing=pairing))
+    n=len(specs);summary={}
+    for role in ('V','B'):
+        subset=[r for r in rows if r['role']==role];k=sum(r['strict_success'] for r in subset)
+        summary[role]=dict(strict_successes=k,raw_denominator=n,rate=k/n,wilson95=wilson(k,n),
+                          software_complete=sum(r['software_complete'] for r in subset),technical_incomplete=sum(r['technical_incomplete'] for r in subset),
+                          stages={key:sum(bool(r.get(key)) for r in subset) for key in ('held12','held_near_hole60','first_native15mm_gate','native_cumulative10_first_subgoal','timeout','fall','preaction_collision_rejection')})
+    aligned=[s['family'] for s in specs if all((s['family'],r) in chosen for r in ('V','B'))]
+    index={(r['family'],r['role']):r for r in rows}
+    contrast=paired_interval([index[(f,'V')]['strict_success'] for f in aligned],[index[(f,'B')]['strict_success'] for f in aligned])
+    atomic_json(out/'summary.json',dict(policies=summary,paired=contrast,initial_pairs=pairrows,
+        total_raw_opportunities=n*2,software_complete=sum(r['software_complete'] for r in rows),
+        held12_rule='>=2 fingers >0.1N in both physics substeps and >=20mm above median z[24:48] for12 consecutive control ticks, earliest tick47; diagnostic only',
+        near_rule='held12 and stage0 native keypoint maximum<=60mm; native15mm gate and cumulative10 subgoal separately reported'))
+    write_csv(out/'per_family.csv',rows);return rows,read_json(out/'summary.json')
+
+
+def report(root):
+    root=Path(root).resolve();rows,summary=collect(root)
+    evidence=Path('research_docs/evidence')/root.name;evidence.mkdir(exist_ok=True)
+    for name in ('data_contract.json','normalization.json','locked_config.json','throughput_profile.json','adaptation_acceptance.json',
+                 'live_offline_input_parity.json','preformal_review.json','evaluation_registration.json'):
+        shutil.copy2(root/name,evidence/name)
+    for folder,names in [('training',('initialization.json','curves.json','complete.json')),
+                         ('final32',('freeze.json','summary.json','per_family.csv','complete.json'))]:
+        dest=evidence/folder;dest.mkdir(exist_ok=True)
+        for name in names:
+            if (root/folder/name).exists():shutil.copy2(root/folder/name,dest/name)
+    with (root/'training/updates.jsonl').open('rb') as src,gzip.open(evidence/'training/updates.jsonl.gz','wb') as dst:
+        shutil.copyfileobj(src,dst)
+    import torch
+    saved=torch.load(root/'training/resume.pt',map_location='cpu',weights_only=False,mmap=True)
+    coverage=saved['coverage']
+    assert int(coverage.min())==60 and int(coverage.max())==60
+    records=torch.load(root/'records.pt',map_location='cpu',weights_only=False,mmap=True)
+    anchors=[dict(identity=identity,anchor=int(a),successful_update_visits=int(coverage[i]))
+             for i,(identity,a) in enumerate((identity,int(a)) for identity,r in records.items()
+                 if r['entry']['split']=='train' for a in np.flatnonzero(r['legal']))]
+    write_csv(evidence/'training/anchor_coverage.csv',anchors)
+    atomic_json(evidence/'training/coverage_summary.json',dict(anchors=len(anchors),
+        minimum=int(coverage.min()),maximum=int(coverage.max()),total_visits=int(coverage.sum()),
+        successful_optimizer_updates=saved['updates'],validation_anchors_per_epoch=1843,
+        validation_complete_epochs=len(saved['history']),scope='Visits count successful effective-batch optimizer steps; debugging/profiling and padded labels excluded'))
+    plot_curves(evidence/'training/curves.json',evidence/'training')
+    return summary
+
+
+def plot_curves(source,destination):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    history=read_json(source);epochs=[r['epoch'] for r in history]
+    fig,axes=plt.subplots(1,3,figsize=(12,3.6),layout='constrained')
+    for ax,key,title in zip(axes,('action_l1','tactile_l1','kl'),('Action L1','Future-force L1','Posterior KL')):
+        ax.plot(epochs,[r['training'][key] for r in history],label='Training (posterior)',lw=1.5)
+        if key!='kl':ax.plot(epochs,[r['validation'][key] for r in history],label='Validation (prior, predicted force)',lw=1.5)
+        ax.axvline(45.5,color='gray',ls='--',lw=1,label='Teacher/prediction switch' if key=='action_l1' else None)
+        ax.set(title=title,xlabel='Complete legal-anchor traversal',ylabel='Normalized padded-mean loss' if key!='kl' else 'KL')
+        ax.grid(alpha=.2)
+        if key=='kl':ax.set_yscale('log')
+    axes[0].legend(fontsize=7);fig.suptitle('ViTacFormer Tight-Insertion transfer: seed 0, fixed final epoch 60')
+    destination=Path(destination)
+    for suffix in ('png','pdf'):fig.savefig(destination/f'learning_curves.{suffix}',dpi=180)
+    plt.close(fig)

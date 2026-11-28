@@ -16,6 +16,12 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    'vitac_prepare': ('prepare', 'tools.vitacformer', ['prepare']),
+    'vitac_check': ('prepare', 'tools.vitacformer', ['check']),
+    'vitac_profile': ('prepare', 'tools.vitacformer', ['profile']),
+    'vitac_train': ('train', 'tools.vitacformer', ['train']),
+    'vitac_evaluate': ('evaluate', 'tools.vitacformer', ['evaluate']),
+    'vitac_expert': ('evaluate', 'tools.vitacformer', ['expert-worker']),
     'frontend': ('train', 'tools.tight_fresh_train', ['train']),
     'backend_prepare': ('train', 'tools.tight_fresh_backend', []),
     'backend_cache': ('train', 'tools.tight_finish', ['residual_cache']),

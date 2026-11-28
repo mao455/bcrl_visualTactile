@@ -433,7 +433,8 @@ def pairing_scope(plan, output, *, reset_specifications=None):
             raise ValueError('Queue assignment differs from frozen case order')
         old_assign(self, lane, role)
         lane_cases[lane] = case
-        self.lanes[lane].base.generator.manual_seed(SAMPLER_SEED)
+        if not getattr(self.lanes[lane].base,'deterministic',False):
+            self.lanes[lane].base.generator.manual_seed(SAMPLER_SEED)
         assignments.append(dict(case=case['name'], lane=lane, role=role, ordinal=len(assignments), sampler_seed=SAMPLER_SEED))
         atomic_json(output/'paired_queue_assignments.json', assignments)
     def record_start(lane, packet, diagnostics, legal):
@@ -443,6 +444,9 @@ def pairing_scope(plan, output, *, reset_specifications=None):
         if int(packet['step_id'][lane]) != 0:
             raise ValueError('Paired observed-state check must precede first action')
         values = _initial_values(packet, diagnostics, lane)
+        atomic_json(output/case['name']/'paired_initial_values.json',dict(
+            values={k:v.tolist() for k,v in values.items()},legal=bool(legal),
+            scope='Actual pre-action base-relative observable state; no hidden-state equivalence claim'))
         key = (case['spec']['family'], case['opportunity'])
         if key in starts:
             reference, reference_name, reference_legal = starts[key]

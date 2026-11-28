@@ -7,6 +7,9 @@ from .training_resources import atomic_json
 
 def record(directory,base,stage,*,identity,vision_arithmetic):
     if stage not in ('start','end'):raise ValueError('Sampler audit stage required')
+    if getattr(base,'deterministic',False):
+        atomic_json(Path(directory)/f'deterministic_prior_{stage}.json',dict(identity=identity,prior='z=0',action_posterior=False,sampling_rng=False,extra_random_draws=0))
+        return
     directory=Path(directory);path=directory/f'sampler_rng_{stage}.pt'
     if path.exists():raise FileExistsError('Preserve original episode RNG state')
     state=base.generator.get_state().cpu().clone()

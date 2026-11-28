@@ -283,6 +283,9 @@ def run(output, *, allow_heldout=False):
     for path,digest in plan['source_sha256'].items():
         if sha256(path)!=digest:raise ValueError('Frozen batch source changed: '+path)
     for pair in plan['pairs'].values():
+        if pair.get('policy_kind')=='vitacformer':
+            if sha256(pair['checkpoint'])!=pair['checkpoint_sha256']:raise ValueError('Frozen native policy changed')
+            continue
         if audit_memo is not None:audit_memo.validate_pair(pair)
         else:
             for key in ('frontend','backend'):
@@ -311,8 +314,14 @@ def run(output, *, allow_heldout=False):
             execution_backend=plan['execution_backend'],vision_microbatch=vision_microbatch,
             **({} if tail is None else dict(vision_tail_profile=tail)),
             **({} if inactive is None else dict(inactive_render_profile=inactive))))
-        with lease.block():dino=NativeDinoSpatial().cuda().eval()
-        saved={r:torch.load(pair['backend'],map_location='cpu',weights_only=False) for r,pair in plan['pairs'].items()}
+        dino=None
+        if any(p.get('policy_kind')!='vitacformer' for p in plan['pairs'].values()):
+            with lease.block():dino=NativeDinoSpatial().cuda().eval()
+        saved={}
+        for role,pair in plan['pairs'].items():
+            saved[role]=torch.load(pair.get('checkpoint',pair.get('backend')),map_location='cpu',weights_only=False)
+            if pair.get('policy_kind')=='vitacformer':
+                saved[role].update(policy_kind='vitacformer',configuration=dict(execution_adapter=pair['execution_adapter']))
         results=[];entries={};profiles=[]
         queued=plan['batch'].get('queue_profile')
         if queued:
@@ -329,7 +338,7 @@ def run(output, *, allow_heldout=False):
             profile.update(admission_s=0.,admission_scope='Sum of sequential admit_capture calls after wave execution; includes provenance, source-label/camera checks and admission receipt writes; excluded from wave seconds')
             for case,result in finished:
                 role=case['role'];pair=plan['pairs'][role]
-                if result.get('legal') and (result.get('residual_ticks')!=result['steps'] or not result.get('software_complete')):
+                if result.get('legal') and (result.get('policy_ticks',result.get('residual_ticks'))!=result['steps'] or not result.get('software_complete')):
                     raise ValueError('Incomplete full-student execution')
                 if plan['kind']=='takeover':
                     before_admission=time.perf_counter()

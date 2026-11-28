@@ -55,6 +55,7 @@ def run(output, *, allow_heldout=False):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument('--allow-registered-heldout',action='store_true')
     a=p.parse_args()
     from contextlib import ExitStack
     from visuotactile.paired_execution import install
@@ -69,6 +70,6 @@ def main():
         if plan.get('expert_permission') is False:
             from visuotactile.policy_scope import no_expert_scope
             scopes.enter_context(no_expert_scope(a.output, plan['batch']['lanes']))
-        run(a.output)
+        run(a.output,allow_heldout=a.allow_registered_heldout)
 
 if __name__=="__main__":main()
