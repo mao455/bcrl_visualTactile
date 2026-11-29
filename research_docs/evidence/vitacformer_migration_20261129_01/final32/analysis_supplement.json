@@ -1,0 +1,113 @@
+{
+  "policies": {
+    "V": {
+      "legal_complete": 28,
+      "strict_successes": 0,
+      "complete_case_rate": 0.0,
+      "complete_case_wilson95": [
+        1.3877787807814457e-17,
+        0.12064330476584563
+      ]
+    },
+    "B": {
+      "legal_complete": 28,
+      "strict_successes": 4,
+      "complete_case_rate": 0.14285714285714285,
+      "complete_case_wilson95": [
+        0.05699005319749392,
+        0.31489802163525293
+      ]
+    }
+  },
+  "legal_paired": {
+    "n": 28,
+    "paired_difference_pp": -14.285714285714285,
+    "paired_bootstrap95_pp": [
+      -28.57142857142857,
+      -3.571428571428571
+    ],
+    "conservative_paired95_pp": [
+      -35.31700825571183,
+      11.216848381091522
+    ],
+    "wins": 0,
+    "losses": 4,
+    "both_success": 0,
+    "both_failure": 24,
+    "method": "family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown",
+    "exact_discordance_two_sided_p": 0.125
+  },
+  "software_decided_paired": {
+    "n": 29,
+    "paired_difference_pp": -13.793103448275861,
+    "paired_bootstrap95_pp": [
+      -27.586206896551722,
+      -3.4482758620689653
+    ],
+    "conservative_paired95_pp": [
+      -34.25621088024666,
+      10.871371962079165
+    ],
+    "wins": 0,
+    "losses": 4,
+    "both_success": 0,
+    "both_failure": 25,
+    "method": "family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown"
+  },
+  "interpretation": "Original registered report paired=29 software-decided families includes one pre-action collision rejection; legal_paired=28 excludes that same family from both roles. Technical missing families are not physical failures.",
+  "rejected_families": [
+    "vitac_native_291129021"
+  ],
+  "technical_families": [
+    "vitac_native_291129008",
+    "vitac_native_291129028",
+    "vitac_native_291129029"
+  ],
+  "layout": {
+    "legal_episodes": 56,
+    "all_passed": true,
+    "maximum_errors_m": {
+      "object_xy_m": 2.4001812104490483e-07,
+      "hole_xy_m": 2.3627024102468308e-07,
+      "signed_displacement_xy_m": 2.4001812104490483e-07
+    }
+  },
+  "inference": {
+    "V": {
+      "all_control_calls": {
+        "n": 16626,
+        "mean_ms": 8.6166175924471,
+        "p50_ms": 6.1828321777284145,
+        "p95_ms": 20.254642935469747,
+        "maximum_ms": 242.2267240472138
+      },
+      "planning_tick_calls": {
+        "n": 2790,
+        "mean_ms": 20.955735384436544,
+        "p50_ms": 19.092391710728407,
+        "p95_ms": 22.733645979315042,
+        "maximum_ms": 242.2267240472138
+      },
+      "planning_stride_control_ticks": 6,
+      "scope": "Synchronized role control call plus separately measured DINO, full actual single lane; includes preprocessing and CPU action return; excludes physics/rendering, record writes and resource waits; planning ticks include the complete control call, not model-only latency"
+    },
+    "B": {
+      "all_control_calls": {
+        "n": 17435,
+        "mean_ms": 24.648795504756496,
+        "p50_ms": 17.25621521472931,
+        "p95_ms": 94.04560551047325,
+        "maximum_ms": 1087.8205210901797
+      },
+      "planning_tick_calls": {
+        "n": 1472,
+        "mean_ms": 103.63776264357908,
+        "p50_ms": 94.43342476151884,
+        "p95_ms": 101.46968266926706,
+        "maximum_ms": 1087.8205210901797
+      },
+      "planning_stride_control_ticks": 12,
+      "scope": "Synchronized role control call plus separately measured DINO, full actual single lane; includes preprocessing and CPU action return; excludes physics/rendering, record writes and resource waits; planning ticks include the complete control call, not model-only latency"
+    }
+  }
+}
