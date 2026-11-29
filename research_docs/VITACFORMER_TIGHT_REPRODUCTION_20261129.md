@@ -45,3 +45,5 @@ python -m tools.vitacformer report --root RUN
 ```
 
 恢复只在确实技术中断且完整恢复态可用时，用新owner、原截止内的有限session并对`session --phase train`增加`--resume`；模型、AdamW、更新计数与调度公式、epoch打乱/游标、CPU/CUDA/NumPy/Python RNG、逐锚点覆盖与部分轮统计一起恢复，未落盘尾更新单列弃用。正式完成后禁止重启本轮训练。
+
+原专家正控：CPU物理首次145tick严格成功；正式CUDA物理139tick严格成功，两个原生子目标、实际100mm布局读回均通过。CUDA前两次尝试分别在首动作前遇到辅助场景查询self-hit错误、CPU专家与CUDA观测的设备拼接错误，均保留原错和精确身份回收记录。实时网格碰撞准入、物理、reset及成功判据未改；辅助查询失败仅记诊断，专家观测显式转到其既有CPU设备。42项相关检查通过。

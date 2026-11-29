@@ -304,7 +304,7 @@ def run(output, *, allow_heldout=False):
             verification_max_pending=plan['batch'].get('verification_max_pending',4),prestart_verifiers=True)
         atomic_json(output/'verifiers_ready.json',dict(capture_pool.statistics(),utc=time.time()))
     app,env,player,lease=environment(output,evaluation=True,lease=lease,num_envs=plan['batch']['lanes'],
-        camera_content_validation=True,execution_backend=plan['execution_backend'])
+        camera_content_validation=True,execution_backend=plan['execution_backend'],startup_diagnostics=True)
     import faulthandler,signal
     diagnostic_stream=(output/'runtime_tracebacks.log').open('x')
     faulthandler.register(signal.SIGUSR2,file=diagnostic_stream,all_threads=True,chain=False)
