@@ -1,3 +1,5 @@
+> 2026-12-01：旧V重量参数/恢复副本及派生训练缓存已实删；科学结果与本轻量包保留。SHA不是备份，旧模型不能再从该SHA直接重载。参见[新清理清单](../vitacformer_execution_20261130_01/cleanup_complete.json)。
+
 # ViTacFormer 两头读出对照：轻量证据
 
 主报告：[中文结果](../../VITACFORMER_READOUT_20261129.md)。实际root：`/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01`。源码与权重身份、所有成功/失败/未知均保留。

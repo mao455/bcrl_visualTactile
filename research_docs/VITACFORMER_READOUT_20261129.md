@@ -1,3 +1,5 @@
+> 2026-12-01 退役更新：本报告科学成绩保持历史身份。旧V参数及恢复/暂停副本、专属派生RGB与records已按新一轮明确授权实删；SHA只是身份，不是权重备份。当前模型、逐路径删除证据及清理后重载见 [逐拍执行报告](VITACFORMER_EXECUTION_20261130.md)。
+
 # 作者 ViTacFormer 两头读出对照：Tight-Insertion 原机闭环复现
 
 实际 root：`/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01`。两组均完成 **60轮、28,560次有效更新**，使用各自固定末轮权重；三策略新32家族的已证实严格插入结果如下。技术未知保留分母，开发成绩不混入终测。

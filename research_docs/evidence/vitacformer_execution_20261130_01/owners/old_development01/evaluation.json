@@ -1,0 +1,311 @@
+{
+  "version": "vitacformer_execution_final32_v1",
+  "test_seeds": [
+    291131000,
+    291131001,
+    291131002,
+    291131003,
+    291131004,
+    291131005,
+    291131006,
+    291131007,
+    291131008,
+    291131009,
+    291131010,
+    291131011,
+    291131012,
+    291131013,
+    291131014,
+    291131015,
+    291131016,
+    291131017,
+    291131018,
+    291131019,
+    291131020,
+    291131021,
+    291131022,
+    291131023,
+    291131024,
+    291131025,
+    291131026,
+    291131027,
+    291131028,
+    291131029,
+    291131030,
+    291131031
+  ],
+  "development_seeds": [
+    28851006,
+    28851000
+  ],
+  "lanes": 3,
+  "max_technical_attempts": 3,
+  "retry_rule": "Each fixed opportunity permits at most3 startup attempts, each capped300s before initialization. No-progress600s and per-worker2400s. All physical timeout/fall/collision outcomes are final; no family replacement; unknowns remain in denominator32.",
+  "metrics": [
+    "strict_native_complete_insertion",
+    "held12",
+    "held_near_hole",
+    "first_native15mm_gate",
+    "native_cumulative10_first_subgoal",
+    "timeout",
+    "fall",
+    "technical_incomplete",
+    "paired_initial_error",
+    "actual_signed_reset",
+    "native_inference_timing"
+  ],
+  "limits": {
+    "startup_s": 300,
+    "no_progress_s": 600,
+    "worker_wall_s": 2400
+  },
+  "baseline": {
+    "version": "complete_student_policy_v1",
+    "controller": "ResidualController",
+    "frontend": "outputs/visuotactile/run/tight_full_curve_20261127_01/plus_corrected24/rear60/B/training/best.pt",
+    "frontend_sha256": "1f5da2b8d6d6c97e8b0cd7ce758f0493e287f486e0021bf73dfefe7a2197b4d9",
+    "backend": "outputs/visuotactile/run/tight_full_curve_20261127_01/plus_corrected24/rear60/B/backend/B/training/best.pt",
+    "backend_sha256": "5b2b919dcc9f8a3911fab3aed9173431c44a0b96b79b04c2fe2ea3a5e9cf44aa",
+    "residual_version": "target_residual_transformer60_v1",
+    "supervision": "u_expert",
+    "supervision_inference": null,
+    "modality": "G00",
+    "output": "absolute_joint_position_target_rad",
+    "composition": "bounded nominal plus Transformer correction; actual issued/applied feedback",
+    "execution_adapter": {
+      "version": "expert_reachable_postprocessed_v1",
+      "input_space": "postprocessed_absolute_joint_target_rad",
+      "reference": "actual_pre_action_actuator_target_rad",
+      "control_dt": 0.016666666666666666,
+      "dof_speed_scale": 1.5,
+      "arm_moving_average": 0.1,
+      "hand_moving_average": 0.1,
+      "arm_progress": 0.5,
+      "hand_progress": 1.0,
+      "hand_target_cap_rad_s": 2.0,
+      "roundoff_tolerance_rad": 1e-06,
+      "delay": "already_resolved_in_supervision_no_second_queue"
+    },
+    "zero_correction_is_valid": true
+  },
+  "template_batch": {
+    "version": "whole_wave_complete_student_v1",
+    "lanes": 2,
+    "seed": 28851006,
+    "neural_batch": true,
+    "writer_bytes": 67108864,
+    "vision_microbatch": 2,
+    "verification_workers": 0,
+    "verification_max_pending": 4,
+    "ordering": "Cyclic first/last/B per family in at most two native lanes; observable pairing verified across waves",
+    "queue_profile": "independent_lane_queue_v1",
+    "gpu_pipeline": "gpu_observation_history_control_v1",
+    "render_profile": "reuse_native_current_render_v1"
+  },
+  "execution_backend": {
+    "version": "tight_execution_backend_v2",
+    "physics_device": "cuda:0",
+    "camera_backend": "standard",
+    "kit_tasking_threads": 4,
+    "physics_threads": 2,
+    "renderer_descriptor_sets": 360000,
+    "renderer_reserved_descriptors": 900000
+  },
+  "roles": [
+    "first_author10",
+    "first_real10",
+    "first_latest10",
+    "first_latest60",
+    "last_author10",
+    "last_real10"
+  ],
+  "max_physical_lanes": 2,
+  "training_roles": [
+    "candidate"
+  ],
+  "execution_pairs": {
+    "first_author10": {
+      "policy_kind": "vitacformer",
+      "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01/first/training/epoch60.pt",
+      "checkpoint_sha256": "ba3f8a508dbac1a2298af26dec4b1bd9101a8dc567e7f8514058965bbc7f88d6",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "decoder_readout": 0,
+      "execution": {
+        "version": "vitac_execution_v1",
+        "mode": "author",
+        "planning_hz": 10,
+        "control_hz": 60,
+        "physics_hz": 120,
+        "horizon": 100,
+        "planning_stride": 6
+      },
+      "selection": "frozen previous epoch60; interface development"
+    },
+    "first_real10": {
+      "policy_kind": "vitacformer",
+      "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01/first/training/epoch60.pt",
+      "checkpoint_sha256": "ba3f8a508dbac1a2298af26dec4b1bd9101a8dc567e7f8514058965bbc7f88d6",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "decoder_readout": 0,
+      "execution": {
+        "version": "vitac_execution_v1",
+        "mode": "real_history",
+        "planning_hz": 10,
+        "control_hz": 60,
+        "physics_hz": 120,
+        "horizon": 100,
+        "planning_stride": 6
+      },
+      "selection": "frozen previous epoch60; interface development"
+    },
+    "first_latest10": {
+      "policy_kind": "vitacformer",
+      "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01/first/training/epoch60.pt",
+      "checkpoint_sha256": "ba3f8a508dbac1a2298af26dec4b1bd9101a8dc567e7f8514058965bbc7f88d6",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "decoder_readout": 0,
+      "execution": {
+        "version": "vitac_execution_v1",
+        "mode": "latest",
+        "planning_hz": 10,
+        "control_hz": 60,
+        "physics_hz": 120,
+        "horizon": 100,
+        "planning_stride": 6
+      },
+      "selection": "frozen previous epoch60; interface development"
+    },
+    "first_latest60": {
+      "policy_kind": "vitacformer",
+      "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01/first/training/epoch60.pt",
+      "checkpoint_sha256": "ba3f8a508dbac1a2298af26dec4b1bd9101a8dc567e7f8514058965bbc7f88d6",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "decoder_readout": 0,
+      "execution": {
+        "version": "vitac_execution_v1",
+        "mode": "latest",
+        "planning_hz": 60,
+        "control_hz": 60,
+        "physics_hz": 120,
+        "horizon": 100,
+        "planning_stride": 1
+      },
+      "selection": "frozen previous epoch60; interface development"
+    },
+    "last_author10": {
+      "policy_kind": "vitacformer",
+      "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01/last/training/epoch60.pt",
+      "checkpoint_sha256": "e26f8ab5cbb18da4cfed019c93267520ea37fcaad914990e45fc9109c71df6a2",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "decoder_readout": 6,
+      "execution": {
+        "version": "vitac_execution_v1",
+        "mode": "author",
+        "planning_hz": 10,
+        "control_hz": 60,
+        "physics_hz": 120,
+        "horizon": 100,
+        "planning_stride": 6
+      },
+      "selection": "frozen previous epoch60; interface development"
+    },
+    "last_real10": {
+      "policy_kind": "vitacformer",
+      "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_readout_20261129_01/last/training/epoch60.pt",
+      "checkpoint_sha256": "e26f8ab5cbb18da4cfed019c93267520ea37fcaad914990e45fc9109c71df6a2",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "decoder_readout": 6,
+      "execution": {
+        "version": "vitac_execution_v1",
+        "mode": "real_history",
+        "planning_hz": 10,
+        "control_hz": 60,
+        "physics_hz": 120,
+        "horizon": 100,
+        "planning_stride": 6
+      },
+      "selection": "frozen previous epoch60; interface development"
+    }
+  },
+  "expert_positive_control": true,
+  "stage": "aggregation_development",
+  "resource_root": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_execution_20261130_01/owners/old_development01"
+}
