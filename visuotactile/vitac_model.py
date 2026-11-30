@@ -1,30 +1,28 @@
-"""Dimension adapter around the fixed author ACT/CVAE and cross-modal model."""
-from types import SimpleNamespace
-import torch
-from third_party.vitacformer.detr.models.detr_vae import build
+"""Local dimensions and batch keys; author ACTPolicy owns model, loss and AdamW."""
+from third_party.vitacformer.policy import ACTPolicy
+from third_party.vitacformer.imitate_episodes import forward_pass
 
 
-def make_model():
-    args=SimpleNamespace(action_dim=29,qpos_dim=6*29,tactile_dim=30,num_queries=100,
-                         camera_names=['fixed_high','fixed_side','wrist_rgbd'],use_tactile=True,
-                         hidden_dim=512,dim_feedforward=3200,nheads=8,enc_layers=4,dec_layers=7,
-                         dropout=.1,pre_norm=False,position_embedding='sine',backbone='resnet18',
-                         lr_backbone=1e-5,masks=False,dilation=False)
-    return build(args)
+def policy_config(decoder_readout=0, **overrides):
+    return dict(action_dim=29,qpos_dim=174,tactile_dim=30,num_queries=100,
+        camera_names=['fixed_high','fixed_side','wrist_rgbd'],use_tactile=True,
+        hidden_dim=512,dim_feedforward=3200,nheads=8,enc_layers=4,dec_layers=7,
+        dropout=.1,pre_norm=False,position_embedding='sine',backbone='resnet18',
+        lr=1e-4,lr_backbone=1e-5,weight_decay=1e-4,masks=False,dilation=False,
+        kl_weight=10,decoder_readout=decoder_readout)|overrides
 
 
-def forward(model,batch,*,teacher=False,posterior=True):
-    return model(batch['qpos'],batch['image'],None,batch['tactile'],
-                 actions=batch['actions'] if posterior else None,
-                 is_pad=~batch['action_valid'] if posterior else None,
-                 tactile_next=batch['future_tactile'] if teacher else None,
-                 use_gt_tactile=teacher,tactile_future_valid=batch['future_valid'])
+def make_policy(decoder_readout=0, **overrides):
+    return ACTPolicy(policy_config(decoder_readout,**overrides))
 
 
-def losses(output,batch):
-    action,_,(mu,logvar),tactile=output
-    # Public fixed-version padding-zero means, with independent real time masks.
-    l1=((action-batch['actions']).abs()*batch['action_valid'][...,None]).mean()
-    tac=((tactile-batch['future_tactile']).abs()*batch['future_valid'][...,None]).mean()
-    kl=(-.5*(1+logvar-mu.square()-logvar.exp())).sum(-1).mean() if mu is not None else l1*0.
-    return dict(loss=l1+10*kl+tac,action_l1=l1,tactile_l1=tac,kl=kl)
+def make_model(decoder_readout=0):
+    return make_policy(decoder_readout).model
+
+
+def forward(policy,batch,*,teacher=False,posterior=True):
+    data=dict(image=batch['image'],lowdim=batch['qpos'].reshape(-1,6,29),action=batch['actions'],
+        action_mask=~batch['action_valid'],tactile=batch['tactile'].reshape(-1,18,30),
+        tactile_next=batch['future_tactile'],tactile_valid=batch['future_valid'])
+    return forward_pass(data,policy,None,batch['qpos'].device,True,
+        use_gt_tactile=teacher,already_normalized=True,posterior=posterior)

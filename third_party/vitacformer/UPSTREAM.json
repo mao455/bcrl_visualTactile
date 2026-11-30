@@ -49,7 +49,35 @@
     {
       "path": "detr/util/plot_utils.py",
       "sha256": "45e371d165675185fce81142332da1408abc982585e24f7b084f6068fb51e529"
+    },
+    {
+      "path": "policy.py",
+      "sha256": "d71731206f39431a8f6ead189609cd839ea25023f913045f7b012b3a148bf9af"
+    },
+    {
+      "path": "detr/main.py",
+      "sha256": "0e16bfa9de22700f734fa1c0d6b9d8277572c105e40f380361cf1be6d4b8ea19"
+    },
+    {
+      "path": "imitate_episodes.py",
+      "sha256": "db5bc068695e5ce663b894cd93a9fc49a1020d0ae147150a531accf84b9d0418"
+    },
+    {
+      "path": "inference.py",
+      "sha256": "1ef58990bc5d6e7aaa1309bed41f41ba6e5e16fb0a2a7ccd2c63eb92ae235895"
+    },
+    {
+      "path": "dataset/data_tactile.py",
+      "sha256": "3a7e2ad071785544e15e116f982c541ea7f653f3892459a96ef9d45c45e32273"
     }
   ],
-  "license": "Apache-2.0; retain upstream and DETR notices"
+  "license": "Apache-2.0; retain upstream and DETR notices",
+  "extractions": {
+    "imitate_episodes.py": [
+      "make_policy",
+      "make_optimizer",
+      "forward_pass"
+    ],
+    "aggregation.py": "inference.py::InferencerV3.action_aggregate (exact undecorated method); native init matrix construction"
+  }
 }

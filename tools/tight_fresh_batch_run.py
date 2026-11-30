@@ -321,7 +321,8 @@ def run(output, *, allow_heldout=False):
         for role,pair in plan['pairs'].items():
             saved[role]=torch.load(pair.get('checkpoint',pair.get('backend')),map_location='cpu',weights_only=False)
             if pair.get('policy_kind')=='vitacformer':
-                saved[role].update(policy_kind='vitacformer',configuration=dict(execution_adapter=pair['execution_adapter']))
+                saved[role].update(policy_kind='vitacformer',configuration=dict(execution_adapter=pair['execution_adapter']),
+                    diagnostic_aggregation=pair.get('diagnostic_aggregation'),expected_decoder_readout=pair.get('decoder_readout'))
         results=[];entries={};profiles=[]
         queued=plan['batch'].get('queue_profile')
         if queued:

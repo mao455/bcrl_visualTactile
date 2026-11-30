@@ -33,7 +33,7 @@ def get_sinusoid_encoding_table(n_position, d_hid):
 
 class DETRVAE(nn.Module):
     """ This is the DETR module that performs object detection """
-    def __init__(self, backbones, transformer, encoder, state_dim, num_queries, camera_names, use_tactile, qpos_dim=348, tactile_dim=120):
+    def __init__(self, backbones, transformer, encoder, state_dim, num_queries, camera_names, use_tactile, qpos_dim=348, tactile_dim=120, decoder_readout=0):
         """ Initializes the model.
         Parameters:
             backbones: torch module of the backbone to be used. See backbone.py
@@ -45,6 +45,9 @@ class DETRVAE(nn.Module):
         """
         super().__init__()
         assert num_queries == 100, "num_queries should be non-zero"
+        if decoder_readout not in (0, 6):
+            raise ValueError("decoder_readout must be 0 or 6")
+        self.decoder_readout = decoder_readout
         self.num_queries = num_queries
         self.camera_names = camera_names
         self.transformer = transformer
@@ -164,7 +167,7 @@ class DETRVAE(nn.Module):
                         'use_tactile=True'
                     )
                 tactile_input = self.input_proj_tactile(tactile)
-                hs_tactile = self.transformer(src, None, self.query_embed_tactile.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, None)[0]
+                hs_tactile = self.transformer(src, None, self.query_embed_tactile.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, None)[self.decoder_readout]
                 tactile_hat = self.tactile_head(hs_tactile)  ##[bs, 18, tactile_dim]
                 B, T, D = tactile_hat.shape
                 if use_gt_tactile:
@@ -179,7 +182,7 @@ class DETRVAE(nn.Module):
                 else:
                     tactile_pred_input = tactile_hat.view(B, T * D)
                 tactile_pred_input = self.input_proj_tactile(tactile_pred_input)
-                hs = self.transformer(src, None, self.query_embed.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, tactile_pred_input)[0]
+                hs = self.transformer(src, None, self.query_embed.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, tactile_pred_input)[self.decoder_readout]
             else:
                 hs = self.transformer(src, None, self.query_embed.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight)[0]
                 tactile_hat = None
@@ -306,6 +309,7 @@ def build(args):
         use_tactile = args.use_tactile,
         qpos_dim=args.qpos_dim,
         tactile_dim=args.tactile_dim,
+        decoder_readout=getattr(args,"decoder_readout",0),
     )
 
     n_parameters = sum(p.numel() for p in model.parameters() if p.requires_grad)

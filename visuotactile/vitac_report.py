@@ -118,11 +118,13 @@ def initial_pair_error(left,right):
                 scope='Base-relative observable poses, q/qdot, velocities and initial actuator targets; hidden physics state not claimed identical')
 
 
-def collect(root,stage='final32'):
+def collect(root,stage='final32',roles=None):
+    from itertools import combinations
     root=Path(root);reg=read_json(root/'evaluation_registration.json');specs=reg['families'] if stage=='final32' else reg['development']
+    roles=roles or reg['configuration'].get('roles',['V','B'])
     out=root/stage;rows=[];pairrows=[];chosen={}
     for index,spec in enumerate(specs):
-        for role in ('V','B'):
+        for role in roles:
             for attempt in sorted(out.glob(f'family{index:02d}_attempt*')):
                 result=attempt/f'{role}_{spec["seed"]}'/'result.json'
                 if result.exists() and read_json(result).get('software_complete'):
@@ -131,30 +133,30 @@ def collect(root,stage='final32'):
             complete=bool(r.get('software_complete'));directory=p.parent if p else None
             metrics=episode_metrics(directory) if directory and r.get('legal') else dict(geometry_observed=False)
             reasons=r.get('reasons',{})
-            row=dict(family=spec['family'],seed=spec['seed'],role=role,strict_success=bool(complete and r.get('success')),
+            rows.append(dict(family=spec['family'],seed=spec['seed'],role=role,strict_success=bool(complete and r.get('legal') and r.get('success')),
                 software_complete=complete,legal=r.get('legal'),technical_incomplete=not complete,
                 steps=r.get('steps'),timeout=bool(reasons.get('timeout')),fall=bool(reasons.get('fall')),
                 other_physical_termination=bool(reasons.get('dropped') or reasons.get('hand_far')),
-                preaction_collision_rejection=bool(complete and not r.get('legal')),result_path=str(p) if p else None,
-                **metrics)
-            rows.append(row)
-        a,b=(chosen.get((spec['family'],role)) for role in ('V','B'))
-        pairing=None
-        if a and b and (a.parent/'paired_initial_values.json').exists() and (b.parent/'paired_initial_values.json').exists():
-            pairing=initial_pair_error(a.parent,b.parent)
-        pairrows.append(dict(family=spec['family'],V_result=str(a) if a else None,B_result=str(b) if b else None,
-                             both_software_complete=bool(a and b),initial_pairing=pairing))
+                preaction_collision_rejection=bool(complete and not r.get('legal')),result_path=str(p) if p else None,**metrics))
+        for left,right in combinations(roles,2):
+            x,y=(chosen.get((spec['family'],role)) for role in (left,right));pairing=None
+            if x and y and all((p.parent/'paired_initial_values.json').exists() for p in (x,y)):
+                pairing=initial_pair_error(x.parent,y.parent)
+            pairrows.append(dict(family=spec['family'],left=left,right=right,left_result=str(x) if x else None,right_result=str(y) if y else None,
+                both_software_complete=bool(x and y),both_legal_complete=bool(x and y and read_json(x).get('legal') and read_json(y).get('legal')),initial_pairing=pairing))
     n=len(specs);summary={}
-    for role in ('V','B'):
+    for role in roles:
         subset=[r for r in rows if r['role']==role];k=sum(r['strict_success'] for r in subset)
         summary[role]=dict(strict_successes=k,raw_denominator=n,rate=k/n,wilson95=wilson(k,n),
-                          software_complete=sum(r['software_complete'] for r in subset),technical_incomplete=sum(r['technical_incomplete'] for r in subset),
-                          stages={key:sum(bool(r.get(key)) for r in subset) for key in ('held12','held_near_hole60','first_native15mm_gate','native_cumulative10_first_subgoal','timeout','fall','preaction_collision_rejection')})
-    aligned=[s['family'] for s in specs if all((s['family'],r) in chosen for r in ('V','B'))]
-    index={(r['family'],r['role']):r for r in rows}
-    contrast=paired_interval([index[(f,'V')]['strict_success'] for f in aligned],[index[(f,'B')]['strict_success'] for f in aligned])
-    atomic_json(out/'summary.json',dict(policies=summary,paired=contrast,initial_pairs=pairrows,
-        total_raw_opportunities=n*2,software_complete=sum(r['software_complete'] for r in rows),
+            software_complete=sum(r['software_complete'] for r in subset),legal_complete=sum(r['software_complete'] and bool(r['legal']) for r in subset),
+            technical_incomplete=sum(r['technical_incomplete'] for r in subset),collision_rejected=sum(r['preaction_collision_rejection'] for r in subset),
+            stages={key:sum(bool(r.get(key)) for r in subset) for key in ('held12','held_near_hole60','first_native15mm_gate','native_cumulative10_first_subgoal','timeout','fall','preaction_collision_rejection')})
+    index={(r['family'],r['role']):r for r in rows};contrasts={}
+    for left,right in combinations(roles,2):
+        aligned=[s['family'] for s in specs if all(index[(s['family'],r)]['software_complete'] and index[(s['family'],r)]['legal'] for r in (left,right))]
+        contrasts[left+'-'+right]=paired_interval([index[(f,left)]['strict_success'] for f in aligned],[index[(f,right)]['strict_success'] for f in aligned])
+    atomic_json(out/'summary.json',dict(policies=summary,paired=contrasts,initial_pairs=pairrows,
+        total_raw_opportunities=n*len(roles),software_complete=sum(r['software_complete'] for r in rows),
         held12_rule='>=2 fingers >0.1N in both physics substeps and >=20mm above median z[24:48] for12 consecutive control ticks, earliest tick47; diagnostic only',
         near_rule='held12 and stage0 native keypoint maximum<=60mm; native15mm gate and cumulative10 subgoal separately reported'))
     write_csv(out/'per_family.csv',rows);return rows,read_json(out/'summary.json')
@@ -206,7 +208,7 @@ def plot_curves(source,destination):
     import matplotlib.pyplot as plt
     history=read_json(source);epochs=[r['epoch'] for r in history]
     fig,axes=plt.subplots(1,3,figsize=(12,3.6),layout='constrained')
-    for ax,key,title in zip(axes,('action_l1','tactile_l1','kl'),('Action L1','Future-force L1','Posterior KL')):
+    for ax,key,title in zip(axes,(('l1','l1_tac','kl') if 'l1' in history[0]['training'] else ('action_l1','tactile_l1','kl')),('Action L1','Future-force L1','Posterior KL')):
         ax.plot(epochs,[r['training'][key] for r in history],label='Training (posterior)',lw=1.5)
         if key!='kl':ax.plot(epochs,[r['validation'][key] for r in history],label='Validation (prior, predicted force)',lw=1.5)
         ax.axvline(45.5,color='gray',ls='--',lw=1,label='Teacher/prediction switch' if key=='action_l1' else None)
@@ -217,3 +219,45 @@ def plot_curves(source,destination):
     destination=Path(destination)
     for suffix in ('png','pdf'):fig.savefig(destination/f'learning_curves.{suffix}',dpi=180)
     plt.close(fig)
+
+
+def report_readout(root):
+    root=Path(root).resolve();rows,summary=collect(root)
+    collect(root,'aggregation_development',roles=['old','author'])
+    collect(root,'development',roles=['first','last','B'])
+    evidence=Path('research_docs/evidence')/root.name;evidence.mkdir(parents=True,exist_ok=True)
+    for folder,names in [('',('evaluation_registration.json','environment.json','common_initialization.json','training_preregistration.json','physical_command_acceptance.json','pipeline_owner.json','pipeline_complete.json','pipeline_binding.json','pipeline_amendment_before_results.json','physical_batch_amendment.json','raw_source_protection_audit.json','source_extractions.json','upstream_changes.patch','training_audit.json','evaluation_audit.json','developer_failure_audit.json','closure_audit.json','publication_scope.json')),
+        ('data',('data_contract.json','normalization.json','prepare_complete.json','raw_timestamp_acceptance.json','live_offline_input_parity.json','native_author_parity.json','decoder_gradients.json','aggregation_acceptance.json','small_acceptance_complete.json'))]:
+        for name in names:
+            source=root/folder/name
+            if source.exists():
+                target=evidence/folder/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
+    for role in ('first','last'):
+        dest=evidence/role;dest.mkdir(exist_ok=True)
+        for name in ('locked_config.json','throughput_profile.json','training_session_binding.json'):
+            shutil.copy2(root/role/name,dest/name)
+        training=dest/'training';training.mkdir(exist_ok=True)
+        for name in ('initialization.json','curves.json','complete.json','lr_mass.json'):
+            shutil.copy2(root/role/'training'/name,training/name)
+        with (root/role/'training/updates.jsonl').open('rb') as src,gzip.open(training/'updates.jsonl.gz','wb') as dst:shutil.copyfileobj(src,dst)
+        import torch
+        saved=torch.load(root/role/'training/resume.pt',map_location='cpu',weights_only=False,mmap=True)
+        coverage=saved['coverage'];assert int(coverage.min())==int(coverage.max())==60
+        records=torch.load(root/'data/records.pt',map_location='cpu',weights_only=False,mmap=True)
+        anchors=[dict(identity=identity,anchor=int(a),successful_update_visits=int(coverage[i])) for i,(identity,a) in enumerate((identity,int(a)) for identity,r in records.items() if r['entry']['split']=='train' for a in np.flatnonzero(r['legal']))]
+        write_csv(training/'anchor_coverage.csv',anchors)
+        atomic_json(training/'coverage_summary.json',dict(anchors=len(anchors),minimum=int(coverage.min()),maximum=int(coverage.max()),total_visits=int(coverage.sum()),successful_optimizer_updates=saved['updates'],validation_epochs=len(saved['history'])))
+        plot_curves(training/'curves.json',training)
+        for tail in (root/role/'training').glob('discarded_tail_*.json'):shutil.copy2(tail,training/tail.name)
+        for name in ('interruption01.json','interruption_resolution.json','restore.json'):
+            source=root/role/'training'/name
+            if source.exists():shutil.copy2(source,training/name)
+    for stage in ('aggregation_development','development','final32'):export_evaluation(root/stage,evidence/stage)
+    for owner in sorted((root/'owners').iterdir()):
+        dest=evidence/'owners'/owner.name;dest.mkdir(parents=True,exist_ok=True)
+        for source in owner.glob('*.json'):shutil.copy2(source,dest/source.name)
+        for source in owner.glob('*.log'):
+            with source.open('rb') as src,gzip.open(dest/(source.name+'.gz'),'wb') as dst:shutil.copyfileobj(src,dst)
+    for source in (root/'data').glob('author_real_blocks_*.npz'):shutil.copy2(source,evidence/'data'/source.name)
+    for source in root.glob('*.py'):shutil.copy2(source,evidence/source.name)
+    return summary

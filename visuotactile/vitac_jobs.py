@@ -6,7 +6,7 @@ from .training_resources import atomic_json
 from .vitac_data import read_json
 
 
-def session(root,owner,phase,*,hours,environment,configuration,resume=False):
+def session(root,owner,phase,*,hours,environment,configuration,resume=False,evaluation_config='configs/vitacformer_evaluation.json'):
     root=Path(root).resolve();owner=Path(owner).resolve();root.mkdir(parents=True,exist_ok=True)
     if not 0<hours<=72:raise ValueError('An explicit finite duration in (0,72] hours is required')
     if owner.exists():raise FileExistsError('Preserve attempted owner identities; choose a fresh session root')
@@ -29,8 +29,8 @@ def session(root,owner,phase,*,hours,environment,configuration,resume=False):
         operation='train';args=common+['--session-root',str(owner)]+(['--resume'] if resume else [])
         stages=[dict(entry='vitac_train',args=args)]
         if not resume:atomic_json(root/'training_session_binding.json',dict(deadline=env['deadline'],initial_owner=str(owner)))
-    elif phase in ('development','test'):
-        operation='evaluate';cfg=copy.deepcopy(read_json('configs/vitacformer_evaluation.json'))
+    elif phase in ('development','test','aggregation_development'):
+        operation='evaluate';cfg=copy.deepcopy(read_json(evaluation_config))
         cfg.update(stage=phase,resource_root=str(owner));atomic_json(owner/'evaluation.json',cfg)
         stages=[dict(entry='vitac_evaluate',args=common+['--plan',str(owner/'evaluation.json')])]
     else:raise ValueError('Explicit prepare/train/development/test phase required')

@@ -5,16 +5,8 @@ import numpy as np
 import torch
 from .vitac_data import causal_window, resize_rgb, image_tensor
 from .vitac_model import make_model
+from third_party.vitacformer.aggregation import make_aggregator
 from .position_control import project_processed_position_targets
-
-
-def aggregate_absolute(blocks,tick):
-    """Author inference.py reverse exponential weights, aligned by execution tick."""
-    selected=[block[tick-start] for start,block in blocks if 0<=tick-start<len(block)]
-    if not selected:raise ValueError('No populated action slot for the current execution tick')
-    weights=np.exp(-.01*np.arange(len(selected)))[::-1].copy()
-    weights/=weights.sum()
-    return np.sum(np.stack(selected)*weights[:,None],axis=0).astype(np.float32)
 
 
 def comparison_timing(controller):
@@ -36,7 +28,7 @@ class NativeLane:
         self.reset()
     def reset(self):
         self.times=[];self.q=[];self.force_times=[];self.forces=[];self.force_valid=[]
-        self.blocks=[];self.last_images=[None]*3;self.query_timings=[];self.tick_timings=[]
+        self.aggregator=make_aggregator();self.aggregated=None;self.blocks=[];self.last_images=[None]*3;self.query_timings=[];self.tick_timings=[]
         self.episode=None;self.plan=torch.zeros(1,100,29,device=self.device)
         self.nominal=torch.zeros(1,29,device=self.device);self.command=self.nominal.clone();self.delta=self.nominal.clone()
         self.residual_diagnostics={};self.feedback_errors=[];self.query_ticks=[];self.input_count=0
@@ -74,8 +66,9 @@ class NativeLane:
             absolute=predicted*np.asarray(s['std'],np.float32)+np.asarray(s['mean'],np.float32)+q[None]
             self.blocks=[(t,b) for t,b in self.blocks if tick-t<100];self.blocks.append((tick,absolute))
             self.plan=torch.from_numpy(absolute)[None].to(self.device)
+            self.aggregated=np.asarray(self.aggregator.action_aggregate({"action":torch.from_numpy(absolute)[None]})["action"],np.float32)
             self.query_timings.append(time.perf_counter()-query_start);self.query_ticks.append(tick)
-        candidate=aggregate_absolute(self.blocks,tick)
+        candidate=self.aggregated[tick%6]
         self.nominal=torch.from_numpy(candidate)[None].to(self.device)
         previous=packet['actuator_target_rad'][lane:lane+1].to(self.device)
         self.command=project_processed_position_targets(self.nominal,previous,self.base.limits,self.adapter)
@@ -102,9 +95,15 @@ class NativeLane:
 class ViTacBatchedController:
     policy_kind='vitacformer'
     def __init__(self,saved,metadata,dino,count,**kwargs):
-        self.device=torch.device('cuda');self.model=make_model().to(self.device).eval();self.model.load_state_dict(saved['model'])
+        if saved.get('expected_decoder_readout') is not None and saved['config'].get('decoder_readout')!=saved['expected_decoder_readout']:
+            raise ValueError('Checkpoint decoder readout mismatch')
+        self.device=torch.device('cuda');self.model=make_model(saved["config"].get("decoder_readout",0)).to(self.device).eval();self.model.load_state_dict(saved['model'])
         limits=torch.tensor(metadata['joint_limits_rad'],dtype=torch.float32)
-        self.lanes=[NativeLane(self.model,saved['statistics'],limits[i],metadata['execution_adapter'],self.device) for i in range(count)]
+        lane_class=NativeLane
+        if saved.get('diagnostic_aggregation')=='historical_c0a':
+            from .vitac_acceptance import historical_lane
+            lane_class=historical_lane()
+        self.lanes=[lane_class(self.model,saved['statistics'],limits[i],metadata['execution_adapter'],self.device) for i in range(count)]
     def act(self,packet,diagnostics,active,**kwargs):
         commands=packet['actuator_target_rad'].clone()
         for lane,running in enumerate(active):

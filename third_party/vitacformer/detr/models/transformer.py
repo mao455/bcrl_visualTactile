@@ -202,7 +202,7 @@ class TransformerEncoderLayer(nn.Module):
         # ==== Self-attention ====
         q = k = self.with_pos_embed(src, pos)
         src2 = self.self_attn(q, k, value=src, attn_mask=src_mask,
-                              key_padding_mask=src_key_padding_mask, need_weights=False)[0]
+                              key_padding_mask=src_key_padding_mask)[0]
         src = src + self.dropout1(src2)
         src = self.norm1(src)
 
@@ -226,12 +226,12 @@ class TransformerEncoderLayer(nn.Module):
             tactile_token2 = self.cross_attn_1(
                 query=self.with_pos_embed(tactile_token, tactile_pos),
                 key=self.with_pos_embed(other_tokens, other_pos),
-                value=other_tokens, need_weights=False)[0]
+                value=other_tokens)[0]
             
             other_tokens2 = self.cross_attn_2(
                 query=self.with_pos_embed(other_tokens, other_pos),
                 key=self.with_pos_embed(tactile_token, tactile_pos),
-                value=tactile_token, need_weights=False)[0]
+                value=tactile_token)[0]
             
             tactile_token = tactile_token + self.dropout2(tactile_token2)
             tactile_token = self.norm2(tactile_token)
@@ -253,7 +253,7 @@ class TransformerEncoderLayer(nn.Module):
         src2 = self.norm1(src)
         q = k = self.with_pos_embed(src2, pos)
         src2 = self.self_attn(q, k, value=src2, attn_mask=src_mask,
-                              key_padding_mask=src_key_padding_mask, need_weights=False)[0]
+                              key_padding_mask=src_key_padding_mask)[0]
         src = src + self.dropout1(src2)
         src2 = self.norm4(src)
         src2 = self.linear2(self.dropout(self.activation(self.linear1(src2))))
@@ -303,13 +303,13 @@ class TransformerDecoderLayer(nn.Module):
                      query_pos: Optional[Tensor] = None):
         q = k = self.with_pos_embed(tgt, query_pos)
         tgt2 = self.self_attn(q, k, value=tgt, attn_mask=tgt_mask,
-                              key_padding_mask=tgt_key_padding_mask, need_weights=False)[0]
+                              key_padding_mask=tgt_key_padding_mask)[0]
         tgt = tgt + self.dropout1(tgt2)
         tgt = self.norm1(tgt)
         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt, query_pos),
                                    key=self.with_pos_embed(memory, pos),
                                    value=memory, attn_mask=memory_mask,
-                                   key_padding_mask=memory_key_padding_mask, need_weights=False)[0]
+                                   key_padding_mask=memory_key_padding_mask)[0]
         tgt = tgt + self.dropout2(tgt2)
         tgt = self.norm2(tgt)
         tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt))))
@@ -327,13 +327,13 @@ class TransformerDecoderLayer(nn.Module):
         tgt2 = self.norm1(tgt)
         q = k = self.with_pos_embed(tgt2, query_pos)
         tgt2 = self.self_attn(q, k, value=tgt2, attn_mask=tgt_mask,
-                              key_padding_mask=tgt_key_padding_mask, need_weights=False)[0]
+                              key_padding_mask=tgt_key_padding_mask)[0]
         tgt = tgt + self.dropout1(tgt2)
         tgt2 = self.norm2(tgt)
         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt2, query_pos),
                                    key=self.with_pos_embed(memory, pos),
                                    value=memory, attn_mask=memory_mask,
-                                   key_padding_mask=memory_key_padding_mask, need_weights=False)[0]
+                                   key_padding_mask=memory_key_padding_mask)[0]
         tgt = tgt + self.dropout2(tgt2)
         tgt2 = self.norm3(tgt)
         tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt2))))

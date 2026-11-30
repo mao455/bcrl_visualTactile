@@ -9,7 +9,7 @@ import torch
 from torch.utils.data import Dataset
 
 CAMERAS = ('fixed_high', 'fixed_side', 'wrist_rgbd')
-FINGERS = ('thumb', 'index', 'middle', 'ring', 'pinky')
+FINGERS = ('index', 'middle', 'ring', 'thumb', 'pinky')
 IMAGE_HW = (180, 320)
 
 

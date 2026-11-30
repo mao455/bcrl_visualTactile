@@ -48,7 +48,7 @@ def register(root,configuration):
     if len(seeds)!=32 or len(set(seeds))!=32:raise ValueError('Exactly32 unique preregistered families required')
     import re
     pattern=re.compile(r'(?<![0-9])(?:'+ '|'.join(map(str,seeds))+r')(?![0-9])')
-    names={'plan.json','registration.json','registry.json','data.json','manifest.json','families.json','family_registry.json'}
+    names={'plan.json','registration.json','registry.json','data.json','manifest.json','families.json','family_registry.json','evaluation_registration.json'}
     checked=[];overlaps=[]
     paths=subprocess.check_output(['rg','--files','outputs/visuotactile','outputs/diagnostics','research_docs/evidence','configs'],text=True).splitlines()
     for name in paths:
@@ -103,8 +103,10 @@ def launch(command,out,session,limits):
 
 def make_plan(root,out,session,specs,pairs,cfg,*,test,roles=('V','B')):
     cases=[]
+    ordered_roles=list(cfg.get('roles',pairs))
     for index,spec in enumerate(specs):
-        for role in (('V','B') if spec['seed']%2==0 else ('B','V')):
+        offset=spec['seed']%len(ordered_roles)
+        for role in ordered_roles[offset:]+ordered_roles[:offset]:
             if role not in roles:continue
             cases.append(dict(name=f'{role}_{spec["seed"]}',role=role,spec=spec,video=False,opportunity='autonomous'))
     plan=dict(kind='autonomous',batch=copy.deepcopy(cfg['template_batch']),
@@ -116,7 +118,7 @@ def make_plan(root,out,session,specs,pairs,cfg,*,test,roles=('V','B')):
                 test_used=test,expert_permission=False,observe_only=True,paired_queue=True,
                 record_sampler_rng=True,sampler_episode_seed=7091,
                 cohort='frozen novel family comparison' if test else 'already-opened development acceptance')
-    plan['batch'].update(lanes=cfg['lanes'],seed=specs[0]['seed'],ordering='Alternating V/B per family; native indexed reset; independent observable pairing audit')
+    plan['batch'].update(lanes=len(cases),seed=specs[0]['seed'],ordering='Cyclic policy order per family; bounded physical batches; native indexed reset; observable pairing audit')
     if test:plan['holdout_contract']='layout_final_test_v1'
     else:plan.pop('holdout_contract',None)
     out.mkdir(parents=True,exist_ok=False)
@@ -178,46 +180,64 @@ def run(root,configuration):
     owner=Path(cfg['resource_root']).resolve();session=read_json(owner/'session.json')
     for p,h in sources().items():
         if p in cfg.get('required_sources',{}) and cfg['required_sources'][p]!=h:raise ValueError('Frozen source drift: '+p)
-    final=root/'training/epoch60.pt'
-    if not (root/'training/complete.json').exists():raise ValueError('Complete formal training required')
     baseline=copy.deepcopy(cfg['baseline'])
-    for key in ('frontend','backend'):baseline[key]=str((PROJECT/baseline[key]).resolve())
     for key in ('frontend','backend'):
+        baseline[key]=str((PROJECT/baseline[key]).resolve())
         if sha256(baseline[key])!=baseline[key+'_sha256']:raise ValueError('Frozen B changed')
-    pairs=dict(V=dict(policy_kind='vitacformer',checkpoint=str(final),checkpoint_sha256=sha256(final),
-                      execution_adapter=baseline['execution_adapter'],selection='fixed_epoch60'),B=baseline)
-    stage=cfg['stage'];base=root/('final32' if stage=='test' else 'development')
+    stage=cfg['stage'];pairs={}
+    if stage=='aggregation_development':
+        old=PROJECT/'outputs/visuotactile/run/vitacformer_migration_20261129_01/training/epoch60.pt'
+        if sha256(old)!='841a3e8d931d65fc8bee287364dcba9398f934dba2143652bdf283b4bdf99f98':raise ValueError('Frozen old V changed')
+        for role in ('old','author'):
+            pairs[role]=dict(policy_kind='vitacformer',checkpoint=str(old),checkpoint_sha256=sha256(old),execution_adapter=baseline['execution_adapter'],
+                diagnostic_aggregation='historical_c0a' if role=='old' else None,selection='diagnostic frozen old epoch60')
+    else:
+        for role,readout in [('first',0),('last',6)]:
+            final=root/role/'training/epoch60.pt'
+            if not (final.parent/'complete.json').exists():raise ValueError('Both complete formal trainings required')
+            pairs[role]=dict(policy_kind='vitacformer',checkpoint=str(final),checkpoint_sha256=sha256(final),execution_adapter=baseline['execution_adapter'],decoder_readout=readout,selection='fixed_epoch60')
+        pairs['B']=baseline
+    roles=list(pairs)
+    base=root/('final32' if stage=='test' else 'aggregation_development' if stage=='aggregation_development' else 'development')
     base.mkdir(exist_ok=True)
     if stage=='test':
-        acceptance=root/'development/acceptance.json'
+        acceptance=root/'aggregation_development/acceptance.json'
         if not acceptance.exists() or not read_json(acceptance)['software_accepted']:raise ValueError('Native development acceptance required')
         frozen=dict(utc=time.time(),pairs=pairs,source_sha256=sources(),registration_sha256=sha256(root/'evaluation_registration.json'),
-                    locked_config_sha256=sha256(root/'locked_config.json'),metrics=registration['configuration']['metrics'],
-                    retries=registration['retry_rule'],selection='fixed_epoch60',denominator_per_policy=32)
+                    locked_config_sha256={r:sha256(root/r/'locked_config.json') for r in ('first','last')},metrics=registration['configuration']['metrics'],
+                    retries=registration['retry_rule'],selection='fixed_epoch60',denominator_per_policy=32,
+                    operational_amendments={p.name:sha256(p) for p in [root/'physical_batch_amendment.json'] if p.exists()},
+                    max_physical_lanes=cfg.get('max_physical_lanes',len(roles)))
         freeze=base/'freeze.json'
         if freeze.exists():
             prior=read_json(freeze)
-            for key in ('pairs','source_sha256','registration_sha256','locked_config_sha256'):
+            for key in ('pairs','source_sha256','registration_sha256','locked_config_sha256','operational_amendments','max_physical_lanes'):
                 if prior[key]!=frozen[key]:raise ValueError('Final comparison freeze changed: '+key)
         else:atomic_json(freeze,frozen)
         specs=registration['families']
-    elif stage=='development':specs=registration['development']
+    elif stage in ('development','aggregation_development'):specs=registration['development']
     else:raise ValueError('Explicit development or test stage required')
-    if stage=='development':
-        positive_control(base,session,cfg,specs[0])
+
     complete={};attempts=[]
-    # One physical wave per family: both policies see the same native task batch.
+    # Attempt limits belong to each opportunity, including attempts predating a
+    # batch-size repair. Finished physical outcomes are never scheduled again.
     for index,spec in enumerate(specs):
-        for attempt in range(1,cfg['max_technical_attempts']+1):
+        counts={r:0 for r in roles}
+        offset=spec['seed']%len(roles);ordered=roles[offset:]+roles[:offset]
+        for attempt in range(1,cfg['max_technical_attempts']*len(roles)+1):
             out=base/f'family{index:02d}_attempt{attempt:02d}'
             if not out.exists():
-                missing=[r for r in ('V','B') if (spec['family'],r) not in complete]
+                missing=[r for r in ordered if (spec['family'],r) not in complete and counts[r]<cfg['max_technical_attempts']]
+                missing=missing[:cfg.get('max_physical_lanes',len(roles))]
+                if not missing:break
                 plan=make_plan(root,out,session,[spec],pairs,cfg,test=stage=='test',roles=missing)
                 cmd=[sys.executable,'-m','tools.tight_evaluate','--output',str(out)]
                 if stage=='test':cmd.append('--allow-registered-heldout')
                 launch(cmd,out,session,cfg['limits'])
             plan=read_json(out/'plan.json')
             for case in plan['cases']:
+                counts[case['role']]+=1
+                if counts[case['role']]>cfg['max_technical_attempts']:raise ValueError('Opportunity attempt limit exceeded')
                 path=out/case['name']/'result.json'
                 if path.exists():
                     result=read_json(path)
@@ -225,13 +245,14 @@ def run(root,configuration):
                         key=(spec['family'],case['role'])
                         if key not in complete:complete[key]=dict(path=str(path),result=result)
             attempts.append(dict(output=str(out),family=spec['family'],attempt=attempt,
-                                 completed_roles=[r for r in ('V','B') if (spec['family'],r) in complete]))
-            atomic_json(base/'progress.json',dict(completed=len(complete),expected=len(specs)*2,attempts=attempts,utc=time.time()))
-            if all((spec['family'],r) in complete for r in ('V','B')):break
+                                 opportunity_attempts=dict(counts),
+                                 completed_roles=[r for r in roles if (spec['family'],r) in complete]))
+            atomic_json(base/'progress.json',dict(completed=len(complete),expected=len(specs)*len(roles),attempts=attempts,utc=time.time()))
+            if all((spec['family'],r) in complete for r in roles):break
             # The next attempt contains only technically missing opportunities.
     rows=[dict(family=k[0],role=k[1],**v) for k,v in complete.items()]
     atomic_json(base/'outcomes.json',rows)
-    if stage=='development':atomic_json(base/'acceptance.json',dict(software_accepted=len(rows)==2*len(specs) and all(r['result'].get('legal') for r in rows),
-        opportunities=len(rows),strict_successes={r:sum(bool(x['result']['success']) for x in rows if x['role']==r) for r in ('V','B')},
+    if stage in ('development','aggregation_development'):atomic_json(base/'acceptance.json',dict(software_accepted=len(rows)==len(roles)*len(specs) and all(r['result'].get('legal') for r in rows),
+        opportunities=len(rows),strict_successes={r:sum(bool(x['result']['success']) for x in rows if x['role']==r) for r in roles},
         selection_unchanged='fixed_epoch60; development results do not select another checkpoint'))
-    atomic_json(base/'complete.json',dict(opportunities=len(rows),denominator=len(specs)*2,utc=time.time(),all_software_complete=len(rows)==len(specs)*2))
+    atomic_json(base/'complete.json',dict(opportunities=len(rows),denominator=len(specs)*len(roles),utc=time.time(),all_software_complete=len(rows)==len(specs)*len(roles)))
