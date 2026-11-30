@@ -16,7 +16,7 @@ class InputProbe:
         return torch.zeros(1,100,29),None,(None,None),torch.zeros(1,18,30)
 
 
-def input_parity(root):
+def input_parity(root,execution=None):
     root=Path(root);records=torch.load(root/'records.pt',map_location='cpu',weights_only=False)
     stats=read_json(root/'normalization.json');baseline=read_json('configs/vitacformer_evaluation.json')['baseline']
     full=next((k,r) for k,r in records.items() if r['entry']['split']=='train' and 'takeover_tick' not in r['entry'])
@@ -28,7 +28,9 @@ def input_parity(root):
     for category,(identity,r),anchor in selected:
         assert r['legal'][anchor]
         ds=PoolDataset({identity:r},stats,root/'rgb180x320','train');sample=ds[ds.anchors.index((identity,anchor))]
-        probe=InputProbe();live=NativeLane(probe,stats,torch.tensor(r['joint_limits'],dtype=torch.float32),baseline['execution_adapter'],'cpu')
+        if execution and execution.get('planning_hz')==60 and anchor+1<len(r['time']):
+            anchor+=1;sample=ds[ds.anchors.index((identity,anchor))]
+        probe=InputProbe();live=NativeLane(probe,stats,torch.tensor(r['joint_limits'],dtype=torch.float32),baseline['execution_adapter'],'cpu',execution=execution)
         with h5py.File(r['entry']['path']) as f,patch('torch.cuda.synchronize',lambda:None):
             raw=f['episodes'][r['entry']['episode']]['frames/rgb_u8']
             for a in range(anchor+1):
@@ -43,7 +45,7 @@ def input_parity(root):
         assert max(errors.values())==0,(category,errors)
         rows.append(dict(category=category,identity=identity,anchor=anchor,time_s=float(r['time'][anchor]),errors=errors,
                          legal_action_slots=int(sample['action_valid'].sum()),legal_future_force_slots=int(sample['future_valid'].sum())))
-    atomic_json(root/'live_offline_input_parity.json',dict(passed=True,rows=rows,
+    atomic_json(root/('live_offline_input_parity60.json' if execution and execution.get('planning_hz')==60 else 'live_offline_input_parity.json'),dict(passed=True,rows=rows,
         scope='Actual raw source RGB, pre-action q, 120Hz local force and timestamps replayed through NativeLane.observe and compared with actual PoolDataset; CPU input probe only; no policy weights or simulator state changed'))
     return rows
 

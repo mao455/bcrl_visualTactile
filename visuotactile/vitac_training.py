@@ -61,7 +61,7 @@ def batch_to(batch,*,augment=False):
 
 
 def profile(root,config):
-    seed_all(0);ds=dataset(root,'train');available=[i for i,(identity,a) in enumerate(ds.anchors) if (root/'rgb180x320'/(identity+'.npy')).exists()]
+    seed_all(config.get('seed',0));ds=dataset(root,'train');available=[i for i,(identity,a) in enumerate(ds.anchors) if (root/'rgb180x320'/(identity+'.npy')).exists()]
     model=make_policy(config.get("decoder_readout",0)).cuda();opt=model.configure_optimizers();rows=[];best=0
     for micro in [4,8,16]:
         subset=Subset(ds,[available[i%len(available)] for i in range(micro)])
@@ -81,9 +81,9 @@ def profile(root,config):
     iterations=math.ceil(len(ds)/128)
     relevant=[r for r in rows if r['microbatch']==best and 'seconds_per_micro_update' in r]
     compute_hours=sum(r['seconds_per_micro_update']*(45 if r['teacher'] else 15)*iterations*math.ceil(128/best) for r in relevant)/3600
-    cfg=dict(config,microbatch=best,effective_batch=128,epochs=60,teacher_epochs=45,seed=0,anchors_per_epoch=len(ds),steps_per_epoch=iterations,expected_updates=60*iterations,checkpoint_selection='fixed_epoch60',measured_compute_hours=compute_hours,
+    cfg=dict(config,microbatch=best,effective_batch=128,epochs=60,teacher_epochs=45,seed=config.get('seed',0),anchors_per_epoch=len(ds),steps_per_epoch=iterations,expected_updates=60*iterations,checkpoint_selection='fixed_epoch60',measured_compute_hours=compute_hours,
              scheduler='public cosine with 1000-step linear warmup; no floor',lr=1e-4,lr_backbone=1e-5,weight_decay=1e-4,
-             initialization='torchvision ResNet18 IMAGENET1K_V1; all other parameters fresh seed0',precision='float32; no autocast; no matmul TF32')
+             initialization=f'torchvision ResNet18 IMAGENET1K_V1; all other parameters fresh seed{config.get("seed",0)}',precision='float32; no autocast; no matmul TF32')
     atomic_json(root/'throughput_profile.json',dict(rows=rows,estimated_compute_hours=compute_hours,scope='Actual real-sample forward/backward/AdamW; excludes streaming I/O, validation, checkpoints and resource waits'))
     atomic_json(root/'locked_config.json',cfg)
 
@@ -94,26 +94,42 @@ def atomic_torch(path,value):
 
 def validate(model,ds,micro):
     model.eval();totals={};samples=0
+    captured={};errors={'slot0_sum':0.,'slot0_n':0,'block_sum':0.,'block_n':0}
+    handle=model.model.register_forward_hook(lambda module,args,out:captured.update(action=out[0].detach()))
     with torch.no_grad():
         for raw in DataLoader(ds,batch_size=micro,num_workers=2,pin_memory=True):
             batch=batch_to(raw);n=len(batch['qpos']);value=forward(model,batch,posterior=False)
             for k,v in value.items():totals[k]=totals.get(k,0.)+float(v)*n
+            scale=batch['actions'].new_tensor(ds.statistics['actions']['std'])
+            difference=(captured['action']-batch['actions']).abs()*scale
+            mask=batch['action_valid']
+            errors['slot0_sum']+=float(difference[:,0][mask[:,0]].sum());errors['slot0_n']+=int(mask[:,0].sum())*29
+            errors['block_sum']+=float(difference[mask].sum());errors['block_n']+=int(mask.sum())*29
             samples+=n
-    return {k:v/samples for k,v in totals.items()}|dict(anchors=samples,mode='prior_z0_predicted_future_tactile')
+    handle.remove()
+    return {k:v/samples for k,v in totals.items()}|dict(anchors=samples,mode='prior_z0_predicted_future_tactile',
+        slot0_mae_rad=errors['slot0_sum']/errors['slot0_n'],full_block_valid_mae_rad=errors['block_sum']/errors['block_n'])
 
 
 def train(root,config,session_root,*,resume=False):
     from .state_resources import lease_for
-    locked=read_json(root/'locked_config.json');assert locked['epochs']==60 and locked['teacher_epochs']==45 and locked['seed']==0
+    locked=read_json(root/'locked_config.json');assert locked['epochs']==60 and locked['teacher_epochs']==45 and locked['seed']==config['seed']
+    if locked.get('pretraining_diagnostics') and not (root.parent/'offline/old_first/complete.json').exists():
+        from .vitac_execution_diagnostics import offline
+        offline(root.parent,Path('outputs/visuotactile/run/vitacformer_readout_20261129_01/first/training/epoch60.pt'),'old_first')
     if locked['decoder_readout']!=config['decoder_readout']:raise ValueError('Requested/checkpoint readout mismatch')
     session=read_json(session_root/'session.json');lease=lease_for(session_root,deadline=session['deadline'])
-    for required in (root.parent/'data/small_acceptance_complete.json',root.parent/'aggregation_development/acceptance.json'):
+    required_acceptances=locked.get('acceptance_paths',[str(root.parent/'data/small_acceptance_complete.json'),str(root.parent/'aggregation_development/acceptance.json')])
+    for required in map(Path,required_acceptances):
         if not required.exists() or not read_json(required).get('passed',read_json(required).get('software_accepted')):
             raise ValueError('Required acceptance is incomplete: '+str(required))
-    seed_all(0);train_ds=dataset(root,'train');val_ds=dataset(root,'validation');model=make_policy(config.get("decoder_readout",0)).cuda();opt=model.configure_optimizers()
+    from .vitac_evaluation import sources
+    atomic_json(session_root/'training_actual_source_freeze.json',dict(source_sha256=sources(),locked_config_sha256=sha(root/'locked_config.json'),utc=time.time(),resume=resume))
+    seed_all(locked['seed']);train_ds=dataset(root,'train');val_ds=dataset(root,'validation');model=make_policy(config.get("decoder_readout",0)).cuda();opt=model.configure_optimizers()
     scheduler=get_cosine_schedule_with_warmup(opt,1000,locked['expected_updates'])
     common=Path(locked['initial_state'])
     initial=torch.load(common,map_location='cpu',weights_only=False)
+    if initial.get('seed')!=locked['seed']:raise ValueError('Initial state seed differs from registered seed')
     model.model.load_state_dict(initial['model'])
     if sha(common)!=locked['initial_state_sha256']:raise ValueError('Shared initial weights changed')
     output=root/'training';output.mkdir(exist_ok=True);updates=0;epoch=1;cursor=0;history=[];coverage=np.zeros(len(train_ds),np.int16)
@@ -140,7 +156,7 @@ def train(root,config,session_root,*,resume=False):
             torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all(),numpy_rng=np.random.get_state(),python_rng=random.getstate()))
     start=time.time();micro=locked['microbatch'];total_updates=locked['expected_updates']
     if not resume:
-        atomic_json(output/'initialization.json',dict(seed=0,pretrained_source='https://download.pytorch.org/models/resnet18-f37072fd.pth',
+        atomic_json(output/'initialization.json',dict(seed=locked['seed'],pretrained_source='https://download.pytorch.org/models/resnet18-f37072fd.pth',
             pretrained_sha256=sha(Path(torch.hub.get_dir())/'checkpoints/resnet18-f37072fd.pth'),
             author_task_weights=False,author_demonstrations=False,normalization_sha256=sha(root/'normalization.json'),
             locked_config_sha256=sha(root/'locked_config.json'),initial_state=str(common),initial_state_sha256=sha(common),utc=time.time()))

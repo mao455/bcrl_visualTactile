@@ -304,7 +304,7 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                     expert[ids]=active_expert_action(player,actor,ids)
                     raw_batch=torch.zeros_like(expert);raw_batch[ids]=raw['mean'];raw['mean']=raw_batch
                 profile['expert_s']+=time.perf_counter()-t
-                t=time.perf_counter();commands=controller.act(packet,env._diagnostics(),active)
+                t=time.perf_counter();control_started=t;commands=controller.act(packet,env._diagnostics(),active)
                 profile['controller_s']+=time.perf_counter()-t
                 if bridge is not None:bridge.submit(raw['mean'],expert,bridge.tick,active)
                 before_rng=isolated.stream.state[2].clone()
@@ -312,6 +312,11 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 t=time.perf_counter();teacher,_,terminated,truncated,_=isolated.step(commands)
                 profile['environment_s']+=time.perf_counter()-t
                 tr=env.last_transition
+                if any(running and getattr(controller.lanes[lane],'policy_kind',None)=='vitacformer' for lane,running in enumerate(active)):
+                    torch.cuda.synchronize()
+                for lane,running in enumerate(active):
+                    if running and getattr(controller.lanes[lane],'policy_kind',None)=='vitacformer':
+                        controller.lanes[lane].execution_rows[-1]['end_to_end_wall_s']=time.perf_counter()-control_started
                 tr.update(expert_actor_input_diagnostic=actor.clone(),expert_shadow_command=expert.clone(),
                     torch_rng_before_step=before_rng[None].expand(n,-1).clone())
                 if before_cuda is not None:tr['torch_cuda_rng_before_step']=before_cuda[None].expand(n,-1).clone()

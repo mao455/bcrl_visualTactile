@@ -6,6 +6,7 @@ import torch
 from .vitac_data import causal_window, resize_rgb, image_tensor
 from .vitac_model import make_model
 from third_party.vitacformer.aggregation import make_aggregator
+from .vitac_execution import BlockExecution, execution_config
 from .position_control import project_processed_position_targets
 
 
@@ -22,13 +23,14 @@ class NativeLane:
     policy_kind='vitacformer'
     planning_stride=6
     contact_gate=False
-    def __init__(self,model,statistics,limits,adapter,device):
+    def __init__(self,model,statistics,limits,adapter,device,execution=None):
         self.model=model;self.statistics=statistics;self.adapter=adapter;self.device=device
+        self.execution=execution_config(execution);self.planning_stride=self.execution['planning_stride']
         self.base=SimpleNamespace(limits=limits.to(device),deterministic=True)
         self.reset()
     def reset(self):
         self.times=[];self.q=[];self.force_times=[];self.forces=[];self.force_valid=[]
-        self.aggregator=make_aggregator();self.aggregated=None;self.blocks=[];self.last_images=[None]*3;self.query_timings=[];self.tick_timings=[]
+        self.selector=BlockExecution(self.execution);self.aggregator=self.selector.author;self.aggregated=None;self.blocks=[];self.last_images=[None]*3;self.last_image_times=[None]*3;self.query_timings=[];self.tick_timings=[];self.sensor_queries=[];self.execution_rows=[]
         self.episode=None;self.plan=torch.zeros(1,100,29,device=self.device)
         self.nominal=torch.zeros(1,29,device=self.device);self.command=self.nominal.clone();self.delta=self.nominal.clone()
         self.residual_diagnostics={};self.feedback_errors=[];self.query_ticks=[];self.input_count=0
@@ -53,8 +55,10 @@ class NativeLane:
         for cam in range(3):
             if bool(packet['camera_valid'][lane,cam]) and float(packet['camera_time_s'][lane,cam])<=now+1e-8:
                 self.last_images[cam]=pixels[cam].numpy().copy()
+                self.last_image_times[cam]=float(packet['camera_time_s'][lane,cam])
             if self.last_images[cam] is None:raise ValueError('No arrived real camera frame')
-        if tick%6==0:
+        queried=tick%self.planning_stride==0
+        if queried:
             h=causal_window(np.asarray(self.times),np.asarray(self.q),np.asarray(self.force_times),np.asarray(self.forces),np.asarray(self.force_valid),now)
             image=torch.from_numpy(resize_rgb(np.stack(self.last_images)))[None].to(self.device)
             qhist=torch.from_numpy(self.normalize('qpos',h['qpos']).reshape(1,-1)).to(self.device)
@@ -66,14 +70,22 @@ class NativeLane:
             absolute=predicted*np.asarray(s['std'],np.float32)+np.asarray(s['mean'],np.float32)+q[None]
             self.blocks=[(t,b) for t,b in self.blocks if tick-t<100];self.blocks.append((tick,absolute))
             self.plan=torch.from_numpy(absolute)[None].to(self.device)
-            self.aggregated=np.asarray(self.aggregator.action_aggregate({"action":torch.from_numpy(absolute)[None]})["action"],np.float32)
+            self.aggregated=self.selector.query(tick,absolute)
             self.query_timings.append(time.perf_counter()-query_start);self.query_ticks.append(tick)
-        candidate=self.aggregated[tick%6]
+            self.sensor_queries.append(dict(tick=tick,simulation_s=now,camera_s=list(self.last_image_times),
+                proprio_grid_s=h['proprio_grid'].tolist(),proprio_arrival_s=[self.times[max(0,int(i))] for i in h['proprio_index']],
+                tactile_grid_s=h['tactile_grid'].tolist(),tactile_arrival_s=[self.force_times[max(0,int(i))] for i in h['force_index']],
+                tactile_valid=h['history_force_valid'].tolist(),query_wall_s=self.query_timings[-1],
+                real_blocks=len(self.selector.blocks),anchor_q_rad=q.tolist()))
+        candidate=self.selector.action(tick)
         self.nominal=torch.from_numpy(candidate)[None].to(self.device)
         previous=packet['actuator_target_rad'][lane:lane+1].to(self.device)
         self.command=project_processed_position_targets(self.nominal,previous,self.base.limits,self.adapter)
         self.delta=torch.zeros_like(self.command);self.input_count+=1
         self.tick_timings.append(time.perf_counter()-start)
+        self.execution_rows.append(dict(tick=tick,simulation_s=now,queried=queried,query_tick=self.selector.query_tick,
+            slot=tick-self.selector.query_tick,control_wall_s=self.tick_timings[-1],q_before=q.copy(),
+            previous_actuator=previous[0].detach().cpu().numpy().copy(),selected=candidate.copy(),projected=self.command[0].detach().cpu().numpy().copy()))
         return self.command[0]
     def observe_execution(self,transition):
         actual=transition['position_requested_rad'].to(self.device)
@@ -83,12 +95,14 @@ class NativeLane:
     def inference_metrics(self):
         def stats(x):
             a=np.asarray(x);return dict(count=len(a),mean=float(a.mean()),p50=float(np.median(a)),p95=float(np.quantile(a,.95)),max=float(a.max()))
-        return dict(summary=dict(query_wall_s=stats(self.query_timings),control_wall_s=stats(self.tick_timings)),pending_cuda_events=0,
+        e2e=[r['end_to_end_wall_s'] for r in self.execution_rows if 'end_to_end_wall_s' in r]
+        return dict(summary=dict(query_wall_s=stats(self.query_timings),control_wall_s=stats(self.tick_timings),
+                    **(dict(end_to_end_wall_s=stats(e2e)) if e2e else {})),pending_cuda_events=0,
                     timing_scope='Synchronized actual queries; complete control-call wall times separately',
                     wall_scope='Real RGB resize/normalization, causal history, native model and CPU action return',
                     excludes='Physics/rendering, resource waits, serialization',
                     batch_observed_counts=dict(real_control_observations=self.input_count,queries=len(self.query_ticks)),
-                    query_ticks=self.query_ticks,planning_hz=10,control_hz=60,modalities=['three real RGB','29 joint positions','five local 3-axis forces'],
+                    query_ticks=self.query_ticks,execution=self.execution,planning_hz=self.execution['planning_hz'],control_hz=60,modalities=['three real RGB','29 joint positions','five local 3-axis forces'],
                     action_posterior=False,teacher_future=False,dino=False,diffusion=False)
 
 
@@ -103,7 +117,7 @@ class ViTacBatchedController:
         if saved.get('diagnostic_aggregation')=='historical_c0a':
             from .vitac_acceptance import historical_lane
             lane_class=historical_lane()
-        self.lanes=[lane_class(self.model,saved['statistics'],limits[i],metadata['execution_adapter'],self.device) for i in range(count)]
+        self.lanes=[lane_class(self.model,saved['statistics'],limits[i],metadata['execution_adapter'],self.device,**(dict(execution=saved.get('execution')) if lane_class is NativeLane else {})) for i in range(count)]
     def act(self,packet,diagnostics,active,**kwargs):
         commands=packet['actuator_target_rad'].clone()
         for lane,running in enumerate(active):
@@ -123,7 +137,7 @@ def finish_native_policy(directory,case,pair,rows,plans,reasons,initial,controll
     result=dict(**case['spec'],software_complete=True,legal=True,success=bool(reasons['max_successes']),reasons=reasons,steps=n,
                 native_lift=bool(arrays['lifted'].any()),native_subgoals=int(arrays['subgoals'].max()),native_alignment=bool(arrays['alignment'].any()),
                 checkpoint_sha256=pair['checkpoint_sha256'],complete_policy=pair,policy_kind='vitacformer',policy_ticks=n,
-                simulation_step_hz=60,physics_hz=120,plan_hz=10,action_control_mode='absolute_joint_position_target_rad',
+                simulation_step_hz=60,physics_hz=120,plan_hz=controller.execution['planning_hz'],execution=controller.execution,action_control_mode='absolute_joint_position_target_rad',
                 strict_native_success=True,contact=stable_grasp(arrays,float(initial['object_pose_w'][0][2])),
                 native_inference=timing,expert_permission=False,expert_shadow_computed=False,batch_execution=batch,
                 duration_sim_s=n/60.,wall_s=time.perf_counter()-elapsed,
@@ -139,4 +153,6 @@ def finish_native_policy(directory,case,pair,rows,plans,reasons,initial,controll
         atomic_json(directory/'comparison_inference_timing.json',compared)
         result['comparison_inference']={k:v for k,v in compared.items() if k not in ('calls','total_wall_s')}
     atomic_json(directory/'native_inference_timing.json',timing);atomic_json(directory/'result.json',result)
+    atomic_json(directory/'sensor_query_timestamps.json',dict(execution=controller.execution,queries=controller.sensor_queries))
+    np.savez_compressed(directory/'execution_steps.npz',**{k:np.asarray([r[k] for r in controller.execution_rows]) for k in controller.execution_rows[0]})
     return result

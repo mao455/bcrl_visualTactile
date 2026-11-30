@@ -185,7 +185,18 @@ def run(root,configuration):
         baseline[key]=str((PROJECT/baseline[key]).resolve())
         if sha256(baseline[key])!=baseline[key+'_sha256']:raise ValueError('Frozen B changed')
     stage=cfg['stage'];pairs={}
-    if stage=='aggregation_development':
+    if cfg.get('expert_positive_control') and stage=='aggregation_development':
+        positive_control(root,session,cfg,registration['development'][0])
+    if cfg.get('execution_pairs'):
+        pairs=copy.deepcopy(cfg['execution_pairs'])
+        for role,pair in pairs.items():
+            if pair.get('policy_kind')=='vitacformer':
+                pair['checkpoint']=str((PROJECT/pair['checkpoint']).resolve())
+                if sha256(pair['checkpoint'])!=pair['checkpoint_sha256']:raise ValueError('Registered V checkpoint changed: '+role)
+            else:
+                if pair!=cfg['baseline']:raise ValueError('Execution comparison B must be the frozen complete baseline')
+                pairs[role]=baseline
+    elif stage=='aggregation_development':
         old=PROJECT/'outputs/visuotactile/run/vitacformer_migration_20261129_01/training/epoch60.pt'
         if sha256(old)!='841a3e8d931d65fc8bee287364dcba9398f934dba2143652bdf283b4bdf99f98':raise ValueError('Frozen old V changed')
         for role in ('old','author'):
@@ -204,7 +215,7 @@ def run(root,configuration):
         acceptance=root/'aggregation_development/acceptance.json'
         if not acceptance.exists() or not read_json(acceptance)['software_accepted']:raise ValueError('Native development acceptance required')
         frozen=dict(utc=time.time(),pairs=pairs,source_sha256=sources(),registration_sha256=sha256(root/'evaluation_registration.json'),
-                    locked_config_sha256={r:sha256(root/r/'locked_config.json') for r in ('first','last')},metrics=registration['configuration']['metrics'],
+                    locked_config_sha256={r:sha256(root/r/'locked_config.json') for r in (cfg.get('training_roles') or ['first','last'])},metrics=registration['configuration']['metrics'],
                     retries=registration['retry_rule'],selection='fixed_epoch60',denominator_per_policy=32,
                     operational_amendments={p.name:sha256(p) for p in [root/'physical_batch_amendment.json'] if p.exists()},
                     max_physical_lanes=cfg.get('max_physical_lanes',len(roles)))
