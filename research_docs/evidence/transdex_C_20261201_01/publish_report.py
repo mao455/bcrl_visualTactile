@@ -25,10 +25,18 @@ def main():
   for name,mod in model.named_children():
    modules.append(dict(stage=stage,module=name,parameters=sum(p.numel() for p in mod.parameters()),initialization='new fixed-seed encoder' if name+'.'==prefix else 'shape/semantic compatible registered B starting parent',trained=True))
  write_csv(DEST/'module_parameters.csv',modules)
- config_names=['transdex.json','training_job.json','evaluation_registration.json','gate.json','full_trajectory_batch.json','training_sampling.json','recurrent_execution.json','backend_deck.json','matched_learning_rates.json','matched_backend_learning_rates.json','effective_exposure.json','entry_exposure.json','frozen_visual_io.json','session.json','project_job_started.json','project_complete.json','project_exit.json','continuation_owner.json','continuation_complete.json','continuation_exit.json']
+ config_names=['transdex.json','training_job.json','evaluation_registration.json','gate.json','full_trajectory_batch.json','training_sampling.json','recurrent_execution.json','backend_deck.json','matched_learning_rates.json','matched_backend_learning_rates.json','effective_exposure.json','entry_exposure.json','frozen_visual_io.json','session.json','project_job_started.json','project_complete.json','project_failure.json','project_exit.json','monitor_exit.json','pipeline_complete.json','continuation_owner.json','continuation_complete.json','continuation_failure.json','continuation_exit.json','recovery_continuation_owner.json','recovery_continuation_failure.json','recovery_continuation_exit.json']
  for name in config_names:
   if (ROOT/name).exists():export(ROOT/name,DEST/name)
  for p in (ROOT/'audit').glob('*.json'):export(p,DEST/'audit'/p.name)
+ for owner in (ROOT/'owners').iterdir():
+  if not owner.is_dir():continue
+  for p in owner.glob('*.json'):export(p,DEST/'owners'/owner.name/p.name)
+  for p in owner.glob('*.log'):
+   target=DEST/'owners'/owner.name/(p.name+'.gz');target.parent.mkdir(parents=True,exist_ok=True)
+   with p.open('rb') as src,gzip.open(target,'wb') as dst:shutil.copyfileobj(src,dst)
+ for p in ROOT.glob('project_stage_*.log'):
+  with p.open('rb') as src,gzip.open(DEST/(p.name+'.gz'),'wb') as dst:shutil.copyfileobj(src,dst)
  for p in (ROOT/'audit/historical_B').rglob('*'):
   if p.is_file():export(p,DEST/'audit/historical_B'/p.relative_to(ROOT/'audit/historical_B'))
  for p in (ROOT/'audit').glob('*.log'):
@@ -141,7 +149,7 @@ C 在已公开的固定32个 family 上严格自主插入 **{success}/32（{succ
 
 前端沿原B完整两轨迹B2均值动作目标；每轮412次visit、206成功更新，AdamW betas(.95,.999)、weight_decay1e-6，原登记逐轮LR与EMA power.75。后端沿原4轨迹deck、32tick TBPTT、128合法监督tick窗口、AdamW1e-4起步/weight_decay1e-4和原逐轮LR，812更新/轮。所有仍训练的模块都在当时参数下前向；C前端末轮后才冻结并重建自己的nominal/512视觉/384空间输出。断点/弃用尾步见各阶段checkpoint和日志，不把未进入部署谱系的调试更新算作年龄。
 
-训练/验证曲线在前后端证据目录的完整JSONL和CSV中。验证最优载荷单列保留为 `validation_selected_not_deployed.pt`，部署 `best.pt` 显式绑定末轮 `last.pt`。严格重载C末轮两权重后，真实历史最终命令误差 `{reload['final_command_max_abs_rad']}`rad、条件误差 `{reload['condition_max_abs']}`、reset后命令误差 `{reload['reset_command_max_abs_rad']}`rad；力扰动下G00条件/计划误差均0。调试原目标梯度和更新通过后从登记父本正式启动，不以调试任务成功筛候选。
+训练/验证曲线在前后端证据目录的完整JSONL/JSON和CSV中。原流水线完成前端及262条自有nominal后，后端CLI因缺少必需的 `--job state --output` 在任何后端更新前退出；原失败、owner/monitor退出回执保留，独立 `backend_start_recovery01` 在同一原截止内接续未启动的后端，无训练重做或额外更新。验证最优载荷单列保留为 `validation_selected_not_deployed.pt`，部署 `best.pt` 显式绑定末轮 `last.pt`。严格重载C末轮两权重后，真实历史最终命令误差 `{reload['final_command_max_abs_rad']}`rad、条件误差 `{reload['condition_max_abs']}`、reset后命令误差 `{reload['reset_command_max_abs_rad']}`rad；力扰动下G00条件/计划误差均0。调试原目标梯度和更新通过后从登记父本正式启动，不以调试任务成功筛候选。
 
 ## 时钟、限制和复现
 

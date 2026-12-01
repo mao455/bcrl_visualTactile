@@ -90,7 +90,11 @@ def main():
      if (path.parent/'paired_initial_values.json').exists():
       check=initial_pair_error(path.parent,oldcase);atomic_json(path.parent/'historical_B_initial_check.json',check);row.update(initial_comparable=check['passed'],initial_max_error=check['maximum'])
      values=episode_metric_inputs(path.parent) if result.get('legal') else None
-     if values is not None:row['final_native_subgoals']=int(values['after'][-1])
+     if values is not None:
+      row['final_native_subgoals']=int(values['after'][-1]);row['final_native_keypoint_m']=float(values['key'][-1])
+      contacts=(__import__('numpy').linalg.norm(values['forces'],axis=-1)>.1).sum(-1).min(-1)
+      final_held=bool(len(contacts)>=48 and (contacts[-12:]>=2).all() and (values['obj'][-12:,2]>=__import__('numpy').median(values['obj'][24:48,2])+.02).all())
+      row['final_failure_stage']=('strict' if row['strict_success'] else 'post_first_subgoal' if row['final_native_subgoals'] else 'inside15mm' if row['final_native_keypoint_m']<=.015 else 'near60mm' if final_held and row['final_native_keypoint_m']<=.060 else 'held_outside60mm' if final_held else 'without_stable_hold')
      row['highest_achieved_stage']=('strict' if row['strict_success'] else 'post_first_subgoal' if row.get('native_cumulative10_first_subgoal') else 'inside15mm' if row.get('first_native15mm_gate') else 'near60mm' if row.get('held_near_hole60') else 'held' if row.get('held12') else 'before_hold' if row['legal'] else 'collision_rejected')
      rows[key]=row
     elif not actions and counts[key]<3:again.append(spec)
