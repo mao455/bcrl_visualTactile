@@ -51,6 +51,7 @@ def main():
  export(ROOT/'C/continuation.json',DEST/'starting_parent.json')
  export(ROOT/'C/backend/session.json',DEST/'backend_session.json')
  export_evaluation(ROOT/'final32',DEST/'final32')
+ export_evaluation(ROOT/'C_native_preflight',DEST/'C_native_preflight')
  # Verify that per-case strict success and aggregate denominator agree.
  assert sum(r['strict_success']=='True' for r in rows)==outcome['strict_success']
  checkpoint_manifest={}

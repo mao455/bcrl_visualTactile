@@ -3,7 +3,7 @@ import copy,json,os,subprocess,sys,time
 from pathlib import Path
 from visuotactile.training_resources import atomic_json
 from visuotactile.compact import sha256
-from visuotactile.vitac_evaluation import launch,make_plan,sources
+from visuotactile.vitac_evaluation import launch,make_plan,sources,specifications
 from visuotactile.vitac_report import episode_metrics,write_csv,paired_interval,wilson,initial_pair_error,episode_metric_inputs
 PROJECT=Path.cwd();ROOT=PROJECT/'outputs/visuotactile/run/transdex_C_20261201_01'
 def read(p):return json.loads(Path(p).read_text())
@@ -31,6 +31,25 @@ def main():
  assert read(ROOT/'audit/terminal_reload.json')['passed']
  old=read(PROJECT/'research_docs/evidence/vitacformer_execution_20261130_01/evaluation_registration.json')['configuration']['baseline']
  pair=dict(old,frontend=str(front.resolve()),backend=str(rear.resolve()),frontend_sha256=sha256(front),backend_sha256=sha256(rear))
+ # A single already-training family checks real Kit wiring before public32.
+ # Its task score never selects a checkpoint or changes the registered C.
+ preflight=ROOT/'C_native_preflight'
+ config=dict(template_batch=reg['template_batch'],execution_backend=reg['execution_backend'],roles=['C'])
+ spec=specifications(session,[28817000],'train')[0]
+ legal_preflight=False
+ for trial in range(1,4):
+  out=preflight/f'attempt{trial:02d}';owner=ROOT/'owners'/f'preflight{trial:02d}'
+  if not out.exists():
+   owner.mkdir(parents=True,exist_ok=False);ss=dict(session,resource_root=str(owner.resolve()))
+   atomic_json(owner/'session.json',ss);make_plan(ROOT,out,ss,[spec],{'C':pair},config,test=False,roles=['C'])
+   job=dict(version='tight_project_job_v1',operation='evaluate',resource_root=str(owner.resolve()),stages=[dict(entry='evaluate',args=['--output',str(out.resolve())])])
+   atomic_json(owner/'job.json',job);launch([sys.executable,'-m','tools.tight_project','evaluate','--job',str((owner/'job.json').resolve())],out,ss,reg['limits'])
+  result=out/f'C_{spec["seed"]}'/'result.json'
+  if result.exists() and read(result).get('software_complete'):
+   legal_preflight=bool(read(result).get('legal'));break
+  if begun(result.parent):break
+ if not legal_preflight:raise RuntimeError('Real C native preflight incomplete; preserve evidence and repair transport before public32')
+ atomic_json(preflight/'complete.json',dict(legal=True,task_score_used_for_selection=False,result=str(result),scope='One training-family native software/transport check before public32',utc=time.time()))
  frozen=dict(orchestrator_sha256={str(p):sha256(p) for p in Path(__file__).resolve().parent.glob('*.py')},registration_sha256=sha256(ROOT/'evaluation_registration.json'),pairs={'C':pair},source_sha256=sources(),selection='fixed final epoch60 both stages',utc=time.time())
  base=ROOT/'final32';base.mkdir(exist_ok=True)
  if (base/'freeze.json').exists():
