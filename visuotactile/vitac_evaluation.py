@@ -118,6 +118,9 @@ def make_plan(root,out,session,specs,pairs,cfg,*,test,roles=('V','B')):
                 test_used=test,expert_permission=False,observe_only=True,paired_queue=True,
                 record_sampler_rng=True,sampler_episode_seed=7091,
                 cohort='frozen novel family comparison' if test else 'already-opened development acceptance')
+    if cfg.get('diagnostic_expert') is not None:
+        plan['diagnostic_expert']=copy.deepcopy(cfg['diagnostic_expert'])
+        plan['expert_permission']=True  # Explicit shadow/takeover diagnostic, never a student input.
     plan['batch'].update(lanes=len(cases),seed=specs[0]['seed'],ordering='Cyclic policy order per family; bounded physical batches; native indexed reset; observable pairing audit')
     if test:plan['holdout_contract']='layout_final_test_v1'
     else:plan.pop('holdout_contract',None)

@@ -67,7 +67,10 @@ def main():
                 reset_specifications=[case['spec'] for case in plan['cases']]))
         else:
             install(a.output)
-        if plan.get('expert_permission') is False:
+        if plan.get('diagnostic_expert'):
+            from visuotactile.vitac_retreat import validate_diagnostic
+            validate_diagnostic(plan['diagnostic_expert'],plan)
+        if plan.get('expert_permission') is False and not plan.get('diagnostic_expert'):
             from visuotactile.policy_scope import no_expert_scope
             scopes.enter_context(no_expert_scope(a.output, plan['batch']['lanes']))
         run(a.output,allow_heldout=a.allow_registered_heldout)

@@ -43,6 +43,9 @@ def main():
     elif a.operation=='evaluate':
         from visuotactile.vitac_evaluation import run
         run(a.root,a.plan)
+    elif (a.root/'study_registration.json').exists():
+        from visuotactile.vitac_retreat_analysis import report
+        report(a.root)
     else:
         from visuotactile.vitac_report import report, report_readout
         (report_readout if (a.root/'common_initialization.json').exists() else report)(a.root)

@@ -181,6 +181,12 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
     from tools.tight_fresh_stage_takeover import native_bound_guard
     if plan['batch'].get('gpu_pipeline')!=GPU_PROFILE:raise ValueError('Queue requires GPU batch profile')
     n=env.num_envs;capture=plan['kind']=='takeover';started=time.perf_counter()
+    diagnostic=plan.get('diagnostic_expert')
+    if diagnostic:
+        from .vitac_retreat import validate_diagnostic,RetreatScreen
+        validate_diagnostic(diagnostic,plan)
+        env.record_execution_substeps=True
+    diagnostic_screens=[None]*n
     queue=list(cases);slots=[None]*n;active=[False]*n;finished=[];pending=[]
     rows=[[] for _ in range(n)];plans=[[] for _ in range(n)];previous=[None]*n
     directories=[None]*n;recorders=[None]*n;numerics=[None]*n;writers=[None]*n
@@ -219,10 +225,13 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 inference_scheduler_index_mode='host')
             # Same physical executor for both matched complete policies.
             metadata['execution_adapter']=next(iter(saved.values()))['configuration']['execution_adapter']
+            if diagnostic:
+                metadata['expert_diagnostic']=dict(diagnostic,student_inputs_expert=False,data_admission=False)
+                metadata['missing_fields'].pop('raw_expert_before_player_clip',None)
             controller=MultiPolicyController(saved,metadata,dino,n,neural_batch=True,scheduler_index_mode='host',
                 vision_microbatch=batch['vision_microbatch'],vision_tail_profile=plan['batch'].get('vision_tail_profile'))
             render=RenderLanes(env)
-        if capture:
+        if capture or diagnostic:
             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)
             bridge.dynamic=True;env._dagger_position_bridge=bridge
             def capture_raw(module,inputs,result):raw['mean']=result['mus'].detach().clone()
@@ -261,6 +270,9 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 atomic_json(directory/'result.json',result);finished.append((case,result));active[lane]=False
                 return
             active[lane]=True
+            if diagnostic:
+                diagnostic_screens[lane]=RetreatScreen()
+                bridge.replace_lane(lane,10**9)
             if capture:
                 recorders[lane]=AsyncLaneRecorder(directory,localmeta,case['spec']['identity'],writer=pool,block_size=1,numeric_buffer_steps=8)
                 bridge.replace_lane(lane,dagger['takeover_tick'])
@@ -299,7 +311,7 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
             with lease.block():
                 t=time.perf_counter();actor=expert_actor_input(teacher,player)
                 expert=torch.zeros(n,29,device=actor.device)
-                if capture:
+                if capture or diagnostic:
                     ids=[i for i,running in enumerate(active) if running]
                     expert[ids]=active_expert_action(player,actor,ids)
                     raw_batch=torch.zeros_like(expert);raw_batch[ids]=raw['mean'];raw['mean']=raw_batch
@@ -320,7 +332,7 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 tr.update(expert_actor_input_diagnostic=actor.clone(),expert_shadow_command=expert.clone(),
                     torch_rng_before_step=before_rng[None].expand(n,-1).clone())
                 if before_cuda is not None:tr['torch_cuda_rng_before_step']=before_cuda[None].expand(n,-1).clone()
-                if capture:tr['expert_raw_policy_mean_before_clip']=raw['mean']
+                if capture or diagnostic:tr['expert_raw_policy_mean_before_clip']=raw['mean']
                 locals_=record_batch_transition(controller,tr,active,previous) if capture else {}
                 for lane,running in enumerate(active):
                     if not running:continue
@@ -330,7 +342,14 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                         if triggers[lane] is not None and not bool(local['dagger']['control_source'][0]):
                             schedule=observe_transition(triggers[lane],local_ticks[lane],local)
                             if schedule is not None:bridge.schedule_takeover(lane,schedule)
-                    else:c.observe_execution(local)
+                    else:
+                        if diagnostic:
+                            screen=diagnostic_screens[lane]
+                            if not bool(local['dagger']['control_source'][0]):
+                                schedule=screen.observe(local_ticks[lane],local)
+                                if schedule is not None and diagnostic['takeover']:bridge.schedule_takeover(lane,schedule)
+                            if not bool(local['dagger']['control_source'][0]):c.observe_execution(local)
+                        else:c.observe_execution(local)
                     if observers[lane] is not None:observe_transition(observers[lane],local_ticks[lane],local)
                 t=time.perf_counter()
                 if capture:
@@ -391,6 +410,14 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                         result=finish_lane(directories[lane],case,pairs[case['role']],saved[case['role']],rows[lane],plans[lane],
                             reasons,initials[lane],c,recorders[lane],numerics[lane],writers[lane],daggers[lane],triggers[lane],
                             lane_batches[lane],lane_started[lane],defer_capture=capture)
+                        if diagnostic and not isinstance(result,_PendingCapture):
+                            receipt=diagnostic_screens[lane].receipt()
+                            atomic_json(directories[lane]/'retreat_screen.json',receipt)
+                            result.update(expert_permission=True,expert_actuation_permission=diagnostic['takeover'],expert_shadow_computed=True,
+                                diagnostic_only=True,accepted_for_training=False,
+                                diagnostic_takeover=diagnostic['takeover'],trigger=receipt,
+                                outcome_scope='actual expert takeover if triggered; autonomous otherwise')
+                            atomic_json(directories[lane]/'result.json',result)
                         if censored:
                             result.update(grasp_stage_censored=True,full_task_evaluation=False,
                                 termination_scope='Registered grasp observation horizon; not a native timeout/failure')

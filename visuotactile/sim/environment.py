@@ -461,6 +461,7 @@ class InstrumentedAssemblyEnv(PreciseAssemblyEnv):
         }
         self._wrench_samples = []
         self._actuator_target_samples = []
+        if getattr(self,'record_execution_substeps',False):self._execution_joint_samples=[]
         if position_mode:
             from visuotactile.position_control import apply_position_targets
             from isaacsimenvs.tasks.play.utils.action_utils import apply_wrench_dr
@@ -519,6 +520,8 @@ class InstrumentedAssemblyEnv(PreciseAssemblyEnv):
         super()._apply_action()
         if self._actuator_target_samples is not None:
             self._actuator_target_samples.append(self.robot.data.joint_pos_target[:,self._perm_lab_to_canon].clone())
+            if getattr(self,'record_execution_substeps',False):
+                self._execution_joint_samples.append(self.robot.data.joint_pos[:,self._perm_lab_to_canon].clone())
 
     def _get_rewards(self):
         reward = super()._get_rewards()
@@ -536,6 +539,9 @@ class InstrumentedAssemblyEnv(PreciseAssemblyEnv):
         if len(self._actuator_target_samples) != self.cfg.decimation:
             raise RuntimeError('Missing actual actuator target submission')
         self.last_transition['actuator_substep_target_rad'] = torch.stack(self._actuator_target_samples,1)
+        if getattr(self,'record_execution_substeps',False):
+            self.last_transition['joint_substep_before_rad']=torch.stack(self._execution_joint_samples,1)
+            self.last_transition['joint_substep_after_rad']=torch.stack(self._execution_joint_samples[1:]+[self.robot.data.joint_pos[:,self._perm_lab_to_canon].clone()],1)
         self._actuator_target_samples = None
         if len(self._wrench_samples) != self.cfg.decimation:
             raise RuntimeError("Expected one observed PhysX wrench submission per physics substep")

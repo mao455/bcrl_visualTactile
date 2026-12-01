@@ -1,0 +1,499 @@
+{
+  "version": "vitac_retreat_registration_v1",
+  "registered_utc": 1796090379.7220335,
+  "configuration": {
+    "version": "vitac_retreat_diagnostic_v1",
+    "test_seeds": [],
+    "development_seeds": [
+      28817000,
+      28817004,
+      28817008,
+      28817016,
+      28817001,
+      28817002
+    ],
+    "lanes": 3,
+    "max_technical_attempts": 3,
+    "retry_rule": "Each fixed opportunity permits at most3 startup attempts, each capped300s before initialization. No-progress600s and per-worker2400s. All physical timeout/fall/collision outcomes are final; no family replacement; unknowns remain in denominator32.",
+    "metrics": [
+      "strict_native_complete_insertion",
+      "held12",
+      "held_near_hole",
+      "first_native15mm_gate",
+      "native_cumulative10_first_subgoal",
+      "timeout",
+      "fall",
+      "technical_incomplete",
+      "paired_initial_error",
+      "actual_signed_reset",
+      "native_inference_timing"
+    ],
+    "limits": {
+      "startup_s": 300,
+      "no_progress_s": 600,
+      "worker_wall_s": 2400
+    },
+    "baseline": {
+      "version": "complete_student_policy_v1",
+      "controller": "ResidualController",
+      "frontend": "outputs/visuotactile/run/tight_full_curve_20261127_01/plus_corrected24/rear60/B/training/best.pt",
+      "frontend_sha256": "1f5da2b8d6d6c97e8b0cd7ce758f0493e287f486e0021bf73dfefe7a2197b4d9",
+      "backend": "outputs/visuotactile/run/tight_full_curve_20261127_01/plus_corrected24/rear60/B/backend/B/training/best.pt",
+      "backend_sha256": "5b2b919dcc9f8a3911fab3aed9173431c44a0b96b79b04c2fe2ea3a5e9cf44aa",
+      "residual_version": "target_residual_transformer60_v1",
+      "supervision": "u_expert",
+      "supervision_inference": null,
+      "modality": "G00",
+      "output": "absolute_joint_position_target_rad",
+      "composition": "bounded nominal plus Transformer correction; actual issued/applied feedback",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "zero_correction_is_valid": true
+    },
+    "template_batch": {
+      "version": "whole_wave_complete_student_v1",
+      "lanes": 2,
+      "seed": 28851006,
+      "neural_batch": true,
+      "writer_bytes": 67108864,
+      "vision_microbatch": 2,
+      "verification_workers": 0,
+      "verification_max_pending": 4,
+      "ordering": "Cyclic first/last/B per family in at most two native lanes; observable pairing verified across waves",
+      "queue_profile": "independent_lane_queue_v1",
+      "gpu_pipeline": "gpu_observation_history_control_v1",
+      "render_profile": "reuse_native_current_render_v1"
+    },
+    "execution_backend": {
+      "version": "tight_execution_backend_v2",
+      "physics_device": "cuda:0",
+      "camera_backend": "standard",
+      "kit_tasking_threads": 4,
+      "physics_threads": 2,
+      "renderer_descriptor_sets": 360000,
+      "renderer_reserved_descriptors": 900000
+    },
+    "roles": [
+      "V"
+    ],
+    "max_physical_lanes": 1,
+    "training_roles": [
+      "candidate"
+    ],
+    "execution_pairs": {
+      "V": {
+        "policy_kind": "vitacformer",
+        "checkpoint": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/vitacformer_execution_20261130_01/candidate/training/epoch60.pt",
+        "checkpoint_sha256": "30d884af770c65d13c730994545c4d8d14cbcd1f5912b3498b23bd3294b0bd23",
+        "execution_adapter": {
+          "version": "expert_reachable_postprocessed_v1",
+          "input_space": "postprocessed_absolute_joint_target_rad",
+          "reference": "actual_pre_action_actuator_target_rad",
+          "control_dt": 0.016666666666666666,
+          "dof_speed_scale": 1.5,
+          "arm_moving_average": 0.1,
+          "hand_moving_average": 0.1,
+          "arm_progress": 0.5,
+          "hand_progress": 1.0,
+          "hand_target_cap_rad_s": 2.0,
+          "roundoff_tolerance_rad": 1e-06,
+          "delay": "already_resolved_in_supervision_no_second_queue"
+        },
+        "decoder_readout": 0,
+        "execution": {
+          "mode": "latest",
+          "planning_hz": 60
+        },
+        "selection": "fixed_epoch60 seed1 same weights and normalization"
+      }
+    },
+    "stage": "development",
+    "diagnostic_expert": {
+      "version": "retreat_shadow_v1",
+      "takeover": false,
+      "record_substeps": true
+    }
+  },
+  "development": [
+    {
+      "identity": "development_28817000",
+      "family": "vitac_native_28817000",
+      "seed": 28817000,
+      "event_seed": 28917000,
+      "split": "development",
+      "cohort": "fresh",
+      "collision_gate": "live_collision_mesh_bounds_v1",
+      "narrow_reset": {
+        "fixed_start_pose": [
+          -0.12489670213075413,
+          0.026396859547681527,
+          0.629224750958181,
+          0.12500873366421975,
+          0.890655988269456,
+          -0.37809027738925716,
+          0.21943695959725615
+        ],
+        "table_reset_z": 0.37970870056851813,
+        "table_reset_z_range": 0.0,
+        "reset_dof_pos_random_interval_arm": 0.0075,
+        "reset_dof_pos_random_interval_fingers": 0.0075,
+        "reset_dof_vel_random_interval": 0.03,
+        "hole_x_range": [
+          0.04118124595926656,
+          0.04118124595926656
+        ],
+        "hole_y_range": [
+          -0.038414648069037514,
+          -0.038414648069037514
+        ]
+      },
+      "layout": {
+        "version": "peg_spacing_reset_v1",
+        "distance_m": 0.1,
+        "translation_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "hole_unchanged": true
+      },
+      "reset_admission": {
+        "unshifted_object_xy_m": [
+          -0.03149597627404743,
+          -0.009328543311353119
+        ],
+        "object_xy_m": [
+          -0.12489670213075413,
+          0.026396859547681527
+        ],
+        "hole_xy_m": [
+          0.04118124595926656,
+          -0.038414648069037514
+        ],
+        "displacement_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "tolerance_m": 1e-05
+      }
+    },
+    {
+      "identity": "development_28817004",
+      "family": "vitac_native_28817004",
+      "seed": 28817004,
+      "event_seed": 28917004,
+      "split": "development",
+      "cohort": "fresh",
+      "collision_gate": "live_collision_mesh_bounds_v1",
+      "narrow_reset": {
+        "fixed_start_pose": [
+          -0.12528890084191513,
+          0.026306834019621247,
+          0.6294463322879637,
+          0.11743702241488788,
+          0.8940601888425898,
+          -0.38179866178628136,
+          0.202718564461741
+        ],
+        "table_reset_z": 0.3807407878194552,
+        "table_reset_z_range": 0.0,
+        "reset_dof_pos_random_interval_arm": 0.0075,
+        "reset_dof_pos_random_interval_fingers": 0.0075,
+        "reset_dof_vel_random_interval": 0.03,
+        "hole_x_range": [
+          0.04182798969912455,
+          0.04182798969912455
+        ],
+        "hole_y_range": [
+          -0.03502598372680557,
+          -0.03502598372680557
+        ]
+      },
+      "layout": {
+        "version": "peg_spacing_reset_v1",
+        "distance_m": 0.1,
+        "translation_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "hole_unchanged": true
+      },
+      "reset_admission": {
+        "unshifted_object_xy_m": [
+          -0.03188817498520844,
+          -0.009418568839413399
+        ],
+        "object_xy_m": [
+          -0.12528890084191513,
+          0.026306834019621247
+        ],
+        "hole_xy_m": [
+          0.04182798969912455,
+          -0.03502598372680557
+        ],
+        "displacement_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "tolerance_m": 1e-05
+      }
+    },
+    {
+      "identity": "development_28817008",
+      "family": "vitac_native_28817008",
+      "seed": 28817008,
+      "event_seed": 28917008,
+      "split": "development",
+      "cohort": "fresh",
+      "collision_gate": "live_collision_mesh_bounds_v1",
+      "narrow_reset": {
+        "fixed_start_pose": [
+          -0.12611362920102565,
+          0.02538833615033178,
+          0.6297461897539645,
+          0.1133276402171179,
+          0.8898565910001498,
+          -0.3868788463931828,
+          0.21362809191685928
+        ],
+        "table_reset_z": 0.3803443043804362,
+        "table_reset_z_range": 0.0,
+        "reset_dof_pos_random_interval_arm": 0.0075,
+        "reset_dof_pos_random_interval_fingers": 0.0075,
+        "reset_dof_vel_random_interval": 0.03,
+        "hole_x_range": [
+          0.04308522022266108,
+          0.04308522022266108
+        ],
+        "hole_y_range": [
+          -0.04077513250869393,
+          -0.04077513250869393
+        ]
+      },
+      "layout": {
+        "version": "peg_spacing_reset_v1",
+        "distance_m": 0.1,
+        "translation_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "hole_unchanged": true
+      },
+      "reset_admission": {
+        "unshifted_object_xy_m": [
+          -0.032712903344318936,
+          -0.010337066708702864
+        ],
+        "object_xy_m": [
+          -0.12611362920102565,
+          0.02538833615033178
+        ],
+        "hole_xy_m": [
+          0.04308522022266108,
+          -0.04077513250869393
+        ],
+        "displacement_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "tolerance_m": 1e-05
+      }
+    },
+    {
+      "identity": "development_28817016",
+      "family": "vitac_native_28817016",
+      "seed": 28817016,
+      "event_seed": 28917016,
+      "split": "development",
+      "cohort": "fresh",
+      "collision_gate": "live_collision_mesh_bounds_v1",
+      "narrow_reset": {
+        "fixed_start_pose": [
+          -0.12491010508311745,
+          0.02436366069160651,
+          0.6289170515237564,
+          0.1124402788526094,
+          0.8948752418428272,
+          -0.3802998234444034,
+          0.20476239777505814
+        ],
+        "table_reset_z": 0.3806465354611504,
+        "table_reset_z_range": 0.0,
+        "reset_dof_pos_random_interval_arm": 0.0075,
+        "reset_dof_pos_random_interval_fingers": 0.0075,
+        "reset_dof_vel_random_interval": 0.03,
+        "hole_x_range": [
+          0.04538987010980696,
+          0.04538987010980696
+        ],
+        "hole_y_range": [
+          -0.03852814147991704,
+          -0.03852814147991704
+        ]
+      },
+      "layout": {
+        "version": "peg_spacing_reset_v1",
+        "distance_m": 0.1,
+        "translation_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "hole_unchanged": true
+      },
+      "reset_admission": {
+        "unshifted_object_xy_m": [
+          -0.03150937922641076,
+          -0.011361742167428133
+        ],
+        "object_xy_m": [
+          -0.12491010508311745,
+          0.02436366069160651
+        ],
+        "hole_xy_m": [
+          0.04538987010980696,
+          -0.03852814147991704
+        ],
+        "displacement_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "tolerance_m": 1e-05
+      }
+    },
+    {
+      "identity": "development_28817001",
+      "family": "vitac_native_28817001",
+      "seed": 28817001,
+      "event_seed": 28917001,
+      "split": "development",
+      "cohort": "fresh",
+      "collision_gate": "live_collision_mesh_bounds_v1",
+      "narrow_reset": {
+        "fixed_start_pose": [
+          -0.1265916896348407,
+          0.026343544435693075,
+          0.6295016244580833,
+          0.12189491395988827,
+          0.8878737358950992,
+          -0.3895060155578132,
+          0.21238416355466377
+        ],
+        "table_reset_z": 0.3809730926338766,
+        "table_reset_z_range": 0.0,
+        "reset_dof_pos_random_interval_arm": 0.0075,
+        "reset_dof_pos_random_interval_fingers": 0.0075,
+        "reset_dof_vel_random_interval": 0.03,
+        "hole_x_range": [
+          0.04342765035286125,
+          0.04342765035286125
+        ],
+        "hole_y_range": [
+          -0.0394324510801003,
+          -0.0394324510801003
+        ]
+      },
+      "layout": {
+        "version": "peg_spacing_reset_v1",
+        "distance_m": 0.1,
+        "translation_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "hole_unchanged": true
+      },
+      "reset_admission": {
+        "unshifted_object_xy_m": [
+          -0.03319096377813399,
+          -0.009381858423341568
+        ],
+        "object_xy_m": [
+          -0.1265916896348407,
+          0.026343544435693075
+        ],
+        "hole_xy_m": [
+          0.04342765035286125,
+          -0.0394324510801003
+        ],
+        "displacement_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "tolerance_m": 1e-05
+      }
+    },
+    {
+      "identity": "development_28817002",
+      "family": "vitac_native_28817002",
+      "seed": 28817002,
+      "event_seed": 28917002,
+      "split": "development",
+      "cohort": "fresh",
+      "collision_gate": "live_collision_mesh_bounds_v1",
+      "narrow_reset": {
+        "fixed_start_pose": [
+          -0.1262762658645003,
+          0.02562583397802109,
+          0.6300390560145321,
+          0.13017052292901843,
+          0.8935993081367165,
+          -0.37165549809593873,
+          0.21542565357722326
+        ],
+        "table_reset_z": 0.37952237124169313,
+        "table_reset_z_range": 0.0,
+        "reset_dof_pos_random_interval_arm": 0.0075,
+        "reset_dof_pos_random_interval_fingers": 0.0075,
+        "reset_dof_vel_random_interval": 0.03,
+        "hole_x_range": [
+          0.040650223012359446,
+          0.040650223012359446
+        ],
+        "hole_y_range": [
+          -0.04003439600371832,
+          -0.04003439600371832
+        ]
+      },
+      "layout": {
+        "version": "peg_spacing_reset_v1",
+        "distance_m": 0.1,
+        "translation_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "hole_unchanged": true
+      },
+      "reset_admission": {
+        "unshifted_object_xy_m": [
+          -0.03287554000779362,
+          -0.010099568881013557
+        ],
+        "object_xy_m": [
+          -0.1262762658645003,
+          0.02562583397802109
+        ],
+        "hole_xy_m": [
+          0.040650223012359446,
+          -0.04003439600371832
+        ],
+        "displacement_xy_m": [
+          -0.0934007258567067,
+          0.035725402859034645
+        ],
+        "tolerance_m": 1e-05
+      }
+    }
+  ],
+  "families": [],
+  "retry_rule": "Each fixed opportunity permits at most3 startup attempts, each capped300s before initialization. No-progress600s and per-worker2400s. All physical timeout/fall/collision outcomes are final; no family replacement; unknowns remain in denominator32."
+}
