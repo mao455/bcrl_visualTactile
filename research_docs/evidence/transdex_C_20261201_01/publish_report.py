@@ -40,17 +40,23 @@ def main():
   for p in directory.glob('*.jsonl'):
    with p.open('rb') as src,gzip.open(out/(p.name+'.gz'),'wb') as dst:shutil.copyfileobj(src,dst)
   # Receipt curves preserve every epoch; no model selection by the report.
-  lines=directory/'validation.jsonl'
-  if lines.exists():
-   data=[json.loads(x) for x in lines.read_text().splitlines()];curve=[]
+  lines=directory/'validation.jsonl';history=directory/'validation.json'
+  if lines.exists() or history.exists():
+   data=[json.loads(x) for x in lines.read_text().splitlines()] if lines.exists() else read(history)
+   curve=[]
    for x in data:
-    curve.append(dict(epoch=x['epoch'],updates=x['updates'],loss=x.get('loss'),train_selection=x.get('train',{}).get('selection'),validation_selection=x.get('validation',{}).get('selection')))
+    def score(split):
+     v=x.get(split,{})
+     return v.get('selection',v.get('all',{}).get('normalized_equal_mse'))
+    curve.append(dict(epoch=x['epoch'],updates=x.get('updates',x.get('update')),loss=x.get('loss'),train_selection=score('train'),validation_selection=score('validation')))
    write_csv(out/'curves.csv',curve)
+  for p in directory.glob('*.png'):export(p,out/p.name)
  export(ROOT/'C/cache_index.json',DEST/'raw_point_cache_index.json')
  export(ROOT/'C/state_data/data.json',DEST/'data.json')
  export(ROOT/'C/continuation.json',DEST/'starting_parent.json')
  export(ROOT/'C/backend/session.json',DEST/'backend_session.json')
  export_evaluation(ROOT/'final32',DEST/'final32')
+ export(ROOT/'final32/per_family.csv',DEST/'final32/per_family.csv')
  export_evaluation(ROOT/'C_native_preflight',DEST/'C_native_preflight')
  # Verify that per-case strict success and aggregate denominator agree.
  assert sum(r['strict_success']=='True' for r in rows)==outcome['strict_success']
@@ -69,7 +75,7 @@ def main():
    if not row['result_path'] or not Path(row['result_path']).exists():continue
    result=read(row['result_path']);wall=result.get('wall_profile',{})
    if key=='episode':
-    val=wall.get('episode_wall_s',wall.get('wall_seconds'))
+    val=wall.get('through_result_s',wall.get('episode_wall_s',wall.get('wall_seconds')))
     if val is not None:vals.append(val)
    path=Path(row['result_path']).parent/'native_inference_timing.json'
    if path.exists():
