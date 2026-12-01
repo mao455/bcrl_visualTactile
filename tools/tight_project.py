@@ -16,6 +16,8 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    'C_frontend': ('train', 'tools.transdex_c', ['frontend']),
+    'C_finalize_backend': ('train', 'tools.transdex_c', ['finalize-backend']),
     'vitac_prepare': ('prepare', 'tools.vitacformer', ['prepare']),
     'vitac_check': ('prepare', 'tools.vitacformer', ['check']),
     'vitac_profile': ('prepare', 'tools.vitacformer', ['profile']),

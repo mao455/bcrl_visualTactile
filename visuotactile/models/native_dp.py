@@ -283,6 +283,9 @@ def encode_segment(model, episode, start, stop):
 
 def load_policy(payload, device='cpu', ema=True):
     stored=payload.get('contract');group=payload.get('group')
+    if stored and stored.get('perception_encoder') == 'transdex_C_perception_v1':
+        from ..transdex_models import load_frontend
+        return load_frontend(payload, device, ema)
     if payload.get('updates')==0:
         from ..state_history import trained_continuation_updates
         if trained_continuation_updates(payload)<1:
@@ -755,5 +758,8 @@ def load_residual(payload, device='cpu'):
     kwargs = dict(execution_adapter=adapter, loss_contract=loss_contract,
         history_contract=history_contract,output_contract=output_contract) if cls is TargetResidual else {}
     model = cls(state, state['scales'], **kwargs).to(device)
+    if configuration.get('perception_encoder') == 'transdex_C_perception_v1':
+        from ..transdex_models import install_backend
+        model = install_backend(model)
     model.load_state_dict(state)
     return model.eval()

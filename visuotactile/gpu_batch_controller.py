@@ -20,8 +20,10 @@ class MultiPolicyController:
     """Reuse A/B weights while each assigned lane retains independent memory."""
     def __init__(self,saved,metadata,dino,count,**kwargs):
         from .vitac_controller import ViTacBatchedController
+        from .transdex_controller import CController
         self.models={role:(ViTacBatchedController(value,metadata,dino,count,**kwargs)
                           if value.get('policy_kind')=='vitacformer' else
+                          CController(value,metadata,dino,count,**kwargs) if value.get('contract',{}).get('perception_encoder')=='transdex_C_perception_v1' else
                           GPUBatchedResidualController(value,metadata,dino,count,**kwargs))
                      for role,value in saved.items()}
         self.has_vitac=any(value.get('policy_kind')=='vitacformer' for value in saved.values())
@@ -41,7 +43,15 @@ class MultiPolicyController:
         commands=packet['actuator_target_rad'].clone()
         ids=[i for i,running in enumerate(active) if running]
         if not ids:return commands
-        if self.has_vitac:
+        if all(getattr(c,'policy_kind',None)=='transdex_C' for c in self.models.values()):
+            for role,controller in self.models.items():
+                mask=[running and assigned==role for running,assigned in zip(active,self.roles)]
+                if any(mask):
+                    proposed=controller.act(packet,diagnostics,mask)
+                    commands[mask]=proposed[mask].to(commands.device)
+            for lane in ids:self.visual_frames[lane]+=1
+            return commands
+        if getattr(self,'has_vitac',False):
             legacy=[i for i in ids if getattr(self.models[self.roles[i]],'policy_kind',None)!='vitacformer']
             features=None;vision_wall=0.
             if legacy:
@@ -91,7 +101,7 @@ class MultiPolicyController:
 
     def vision_execution_report(self):
         reports={role:c.vision_execution_report() for role,c in self.models.items()}
-        if not self.has_vitac and sum(r['real_lanes'] for r in reports.values())!=self.shared_vision_work['real_lanes']:
+        if not getattr(self,'has_vitac',False) and not all(getattr(c,'policy_kind',None)=='transdex_C' for c in self.models.values()) and sum(r['real_lanes'] for r in reports.values())!=self.shared_vision_work['real_lanes']:
             raise ValueError('Shared DINO and per-role consumed frames differ')
         return dict(version=PROFILE,roles=reports,
             **self.shared_vision_work)
@@ -155,10 +165,13 @@ class GPUBatchedResidualController(BatchedResidualController):
         robot = robot_rows(q, qd, p['actuator_target_rad'], torch.stack(past),
                           stamps-torch.stack([b.started for b in bases]))
         normalized = model.normalized_robot(robot)
-        patches = torch.stack([b.dino.patches for b in bases])
-        tokens, summary = frame_features(model, patches,
-            depth_grid(p['depth_m'], p['depth_valid']),
-            stamps[:, None]-p['camera_time_s'], p['camera_valid'])
+        if getattr(model.vision, 'transdex', False):
+            tokens, summary, C_spatial = self.point_features(packet, ids, q)
+        else:
+            patches = torch.stack([b.dino.patches for b in bases])
+            tokens, summary = frame_features(model, patches,
+                depth_grid(p['depth_m'], p['depth_valid']),
+                stamps[:, None]-p['camera_time_s'], p['camera_valid'])
         native_state = stack_lane_trees([m.native for m in memories])
         visual_state = stack_lane_trees([m.visual for m in memories])
         native_state = model.native_gru(model.native_input(normalized.float()), native_state)
@@ -207,6 +220,8 @@ class GPUBatchedResidualController(BatchedResidualController):
             tactile={target:p[source] for source,target in (
                 ('contact_substeps_w_N','force_w_N'),('contact_substeps_local_N','force_local_N'),
                 ('finger_position_base_m','position_base_m'),('finger_rotation_base','rotation_base'),('contact_time_s','time_s'))})
+        if getattr(model.vision, 'transdex', False):
+            inputs['tactile']['spatial'] = C_spatial[:, None].expand(-1, 2, -1, -1)
         raw, next_state=rear(inputs,stack_lane_trees([c.state for c in controllers]))
         gate=p['contact_valid'] & (p['contact_w_N'].norm(dim=-1).amax(-1)>.1)
         command,delta=rear.compose(nominal,raw[:,0],gate,limits,previous=robot[:,58:87])

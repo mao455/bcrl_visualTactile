@@ -10,6 +10,8 @@ from .native_data import Episode
 
 def read_batch(vision,tokens,ages,valid):
     """B independent reads over S views/frames, with their actual timestamps."""
+    if getattr(vision, 'transdex', False):
+        return vision.read_batch(tokens, ages, valid)
     b=tokens.shape[0]
     values=tokens+vision.age(ages[...,None].float())[...,None,:]
     values=values.reshape(b,-1,128)
@@ -22,6 +24,9 @@ def read_batch(vision,tokens,ages,valid):
 
 def frame_features(model,patches,depth,ages,valid):
     n=len(patches);v=model.vision
+    if getattr(v, 'transdex', False):
+        tokens = v(patches, depth)
+        return tokens, read_batch(v, tokens, ages, valid)
     rgb=v.rgb(patches.reshape(-1,384,18,32).float())
     dep=v.depth(depth.reshape(-1,2,18,32).float())
     tokens=F.adaptive_avg_pool2d(torch.cat((rgb,dep),1),(6,8)).flatten(-2).transpose(1,2)
@@ -36,7 +41,8 @@ def causal_visual_readouts(vision,tokens,times,camera_times,camera_valid,indices
     and the online rear; optional all-tick reads do not run DP denoising.
     """
     n=len(tokens)
-    if (tokens.shape!=(n,3,48,128) or times.shape!=(n,)
+    expected = (n,2,128) if getattr(vision, 'transdex', False) else (n,3,48,128)
+    if (tokens.shape!=expected or times.shape!=(n,)
             or camera_times.shape!=(n,3) or camera_valid.shape!=(n,3)
             or camera_valid.dtype!=torch.bool or indices.ndim!=1
             or indices.dtype!=torch.long or not len(indices)

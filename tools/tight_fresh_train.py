@@ -354,14 +354,27 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
         episodes_per_epoch=sum(multiplicities.values())
         sampling_exposure=dict.fromkeys(data['splits']['train'],0) if sampling or batch_profile else None
         model=new_model(role,stats)
+        transdex = read(root/'transdex.json') if (root/'transdex.json').exists() else None
+        if transdex is not None:
+            from visuotactile.transdex_models import install_frontend
+            model = install_frontend(model)
         if recurrent_execution is not None:model._offline_recurrent_execution=recurrent_execution
         if continuation:
             path=Path(continuation['path'])
             if sha256(path)!=continuation['sha256'] or sha256(dr/'statistics.pt')!=continuation['statistics_sha256']:
                 raise ValueError('Frozen frontend continuation or affine changed')
             source=torch.load(path,map_location='cpu',weights_only=False)
-            if source['contract']!=model.contract:raise ValueError('Continuation frontend contract differs')
-            model.load_state_dict(source['ema'],strict=True)
+            if transdex is not None:
+                from visuotactile.transdex_models import copy_compatible
+                expected = dict(model.contract)
+                expected.pop('perception_encoder')
+                if source['contract'] != expected:
+                    raise ValueError('C parent action/history contract differs')
+                audit = copy_compatible(model, source['ema'], encoder_prefix='vision.')
+                atomic_json(out/'C_initialization.json', audit)
+            else:
+                if source['contract']!=model.contract:raise ValueError('Continuation frontend contract differs')
+                model.load_state_dict(source['ema'],strict=True)
         if auxiliary:
             attach_auxiliary_head(model,auxiliary)
             pose_contexts,pose_reports=prepare_pose_contexts(data,records)
@@ -398,6 +411,9 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
         config.update(training_sampling=visit_profile,training_sampling_sha256=sha256(root/'training_sampling.json'),
             exposure='Full real history once per visit; random legal starts with original anchor-count budget; actual visits, optimizer/EMA updates and distinct times recorded separately.')
     if recurrent_execution is not None:config['recurrent_execution']=recurrent_execution
+    if transdex is not None:
+        config.update(perception_encoder=transdex, dino_used_by_C=False,
+            author_point_pretraining_loaded=False)
     if continuation:config['continuation']=continuation
     milestone_path=root/'training_milestones.json'
     milestones=read(milestone_path) if milestone_path.exists() else []

@@ -145,6 +145,8 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
             head_reset=continuation_head_reset)
         del candidate, prior_saved
     session = copy.deepcopy(read(root / 'session.json'))
+    if (root/'transdex.json').exists():
+        v['perception_encoder'] = 'transdex_C_perception_v1'
     if (root/'visual_arithmetic.json').exists():
         from visuotactile.visual_arithmetic import validate as validate_arithmetic,digest as arithmetic_digest
         v['visual_arithmetic']=validate_arithmetic(read(root/'visual_arithmetic.json'))
