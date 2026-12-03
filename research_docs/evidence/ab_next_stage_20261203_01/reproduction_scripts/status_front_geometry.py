@@ -15,12 +15,37 @@ for role in 'AB':
    rate=statistics.median(delta);last=vals[-1];remaining=max(0,(60-last['epoch'])*rate-(now-last['utc']))
    downstream=read(old/'project_exit.json')['utc']-(old/role/'training/finished.json').stat().st_mtime
    record.update(complete_epochs=len(vals),recent_epoch_seconds=rate,frontend_remaining_s=remaining,historical_cache_and_rear_s=downstream,estimated_remaining_s=remaining+downstream)
+ elif record['stage'] in (1,2,3):
+  backend=root/role/'backend';cache_progress=backend/'cache_progress.json'
+  old_rear=read(old/role/'backend'/role/'training/finished.json')['wall_s']
+  if cache_progress.exists():
+   cp=read(cache_progress);record['cache_progress']=cp
+   ip=backend/role/'nominal/index.json'
+   if ip.exists():
+    entries=read(ip)['episodes'];dataset=read(backend/'state_data/data.json')
+    population=sum(dataset['entries'][i]['length'] for split in ('train','validation') for i in dataset['splits'][split])
+    processed=sum(v['ticks'] for v in entries.values())
+    if cp.get('identity') not in entries:processed+=cp.get('tick',0)
+    if len(entries)>=4 and processed:
+     cache_remaining=cp['elapsed_s']*max(0,population-processed)/processed
+     record.update(cache_processed_frames=processed,cache_total_frames=population,
+      historical_rear_s=old_rear,estimated_remaining_s=cache_remaining+old_rear,
+      current_estimate_basis='Observed complete-cache frame throughput plus prior same-data rear60')
+  if 'estimated_remaining_s' not in record:
+   finished=front/'finished.json'
+   if finished.exists():
+    tail=read(old/'project_exit.json')['utc']-(old/role/'training/finished.json').stat().st_mtime
+    record['estimated_remaining_s']=max(0,tail-(now-finished.stat().st_mtime))
  elif record['stage']>=4:
   p=root/role/'backend'/role/'training/progress.json'
-  if p.exists():record['rear_progress']=read(p)
+  if p.exists():
+   record['rear_progress']=read(p)
+   record['estimated_remaining_s']=max(0,record['rear_progress'].get('remaining_seconds_estimate',0))+30
+ if record['complete']:record['estimated_remaining_s']=0
+ if record['failed']:record.pop('estimated_remaining_s',None)
  rows.append(record)
 estimates=[r['estimated_remaining_s'] for r in rows if 'estimated_remaining_s' in r]
-result=dict(utc=now,roles=rows,parallel_owners=2,estimate_scope='Current frontend epoch cadence plus previous same-data matching cache and60rear owner tail; no guarantee, excludes development/final evaluation',final_test_opened=False)
+result=dict(utc=now,roles=rows,parallel_owners=2,estimate_scope='Live frontend epochs, actual cache frame throughput or rear exposure rate; prior same-data downstream stages where pending; no guarantee, excludes development/final evaluation',final_test_opened=False)
 if len(estimates)==2:
  remaining=max(estimates);zone=timezone(timedelta(hours=8))
  result['expected_finish_local']=datetime.fromtimestamp(now+remaining,zone).isoformat(timespec='minutes')

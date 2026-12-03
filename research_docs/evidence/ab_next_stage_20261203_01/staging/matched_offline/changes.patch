@@ -1,0 +1,95 @@
+--- a/visuotactile/offline_planning.py
++++ b/visuotactile/offline_planning.py
+@@ -21,22 +21,37 @@
+         scope='offline inference only; unchanged full causal history and optimizer budget')
+ 
+ 
++def matched_profile(max_anchors, horizon, planning_stride):
++    original=profile(max_anchors)
++    if type(horizon) is not int or horizon not in (12,24) or type(planning_stride) is not int or planning_stride not in (3,6,12):
++        raise ValueError('Explicit H12/H24 and K3/K6/K12 required')
++    return dict(original,version='offline_matched_anchor_batch_v2',
++        planning_interval_ticks=planning_stride,noise_draw_shape=[1,horizon,29])
++
++
+ def validate_profile(value):
+-    if not isinstance(value, dict) or value != profile(value.get('max_anchors')):
++    if isinstance(value,dict) and value.get('version')=='offline_matched_anchor_batch_v2':
++        shape=value.get('noise_draw_shape')
++        if not isinstance(shape,list) or len(shape)!=3:raise ValueError('Explicit noise draw shape required')
++        expected=matched_profile(value.get('max_anchors'),shape[1],value.get('planning_interval_ticks'))
++    else:expected=profile(value.get('max_anchors')) if isinstance(value,dict) else None
++    if not isinstance(value, dict) or value != expected:
+         raise ValueError('Exact registered offline planning profile required')
+     return value
+ 
+ 
+-def contiguous_blocks(ticks, max_anchors):
++def contiguous_blocks(ticks, max_anchors, planning_interval=COMMIT):
+     """Return half-open row ranges, never joining across an unlabelled plan."""
+     profile(max_anchors)
+-    if (not ticks or any(type(t) is not int or t < 0 or t % COMMIT for t in ticks)
++    if type(planning_interval) is not int or planning_interval not in (3,6,12):
++        raise ValueError('Unsupported planning interval')
++    if (not ticks or any(type(t) is not int or t < 0 or t % planning_interval for t in ticks)
+             or ticks != sorted(set(ticks))):
+         raise ValueError('Increasing unique integer anchors on the native planning clock required')
+     blocks = []
+     start = 0
+     for index in range(1, len(ticks)):
+-        if index - start == max_anchors or ticks[index] != ticks[index-1] + COMMIT:
++        if index - start == max_anchors or ticks[index] != ticks[index-1] + planning_interval:
+             blocks.append((start, index))
+             start = index
+     blocks.append((start, len(ticks)))
+@@ -54,12 +69,13 @@
+ is required. No random draw is made beyond the last supervised planning tick.
+ """
+     config = validate_profile(configuration)
+-    if (model.horizon != 24 or model.training or anchors.ndim != 1
++    horizon=config['noise_draw_shape'][1];stride=config['planning_interval_ticks']
++    if (model.horizon != horizon or model.training or anchors.ndim != 1
+             or anchors.dtype != torch.long or conditions.ndim != 2
+             or len(conditions) != len(anchors)):
+-        raise ValueError('Eval-only H24 model and aligned condition/long anchor rows required')
++        raise ValueError('Eval-only matched-horizon model and aligned condition/long anchor rows required')
+     ticks = anchors.detach().cpu().tolist()
+-    blocks = contiguous_blocks(ticks, config['max_anchors'])
++    blocks = contiguous_blocks(ticks, config['max_anchors'],stride)
+     generator = torch.Generator(device=conditions.device).manual_seed(SEED)
+     cursor = 0
+     skipped = 0
+@@ -69,13 +85,13 @@
+             if check is not None:
+                 check()
+             torch.randn((1, model.horizon, 29), device=conditions.device, generator=generator)
+-            cursor += COMMIT
++            cursor += stride
+             skipped += 1
+         if check is not None:
+             check()
+         plans.append(model.predict(conditions[lo:hi], [generator] * (hi-lo),
+             inference_steps=16, clip_sample=False, scheduler_index_mode='host'))
+-        cursor = ticks[hi-1] + COMMIT
++        cursor = ticks[hi-1] + stride
+     if receipt is not None:
+         receipt.update(profile=config, supervised_anchors=len(ticks), skipped_noise_draws=skipped,
+             total_noise_draws=skipped+len(ticks), predict_calls=len(blocks),
+--- a/visuotactile/native_data.py
++++ b/visuotactile/native_data.py
+@@ -348,11 +348,11 @@
+     if offline_planning_profile is not None:
+         from .offline_planning import validate_profile,predict_contiguous
+         validate_profile(offline_planning_profile)
+-        if stride != 12:
+-            raise ValueError('Offline anchor batching supports K12 only; use serial matched-cadence cache')
++        if offline_planning_profile['planning_interval_ticks']!=stride or offline_planning_profile['noise_draw_shape']!=[1,horizon,29]:
++            raise ValueError('Offline episode/host anchor profile H/K mismatch; historical profile supports H24/K12 only')
+         if (transfer_mode!='episode' or scheduler_index_mode!='host' or base.group!='I-HistoryDP'
+-                or base.modality!='G00' or base.horizon!=24 or base.contract.get('visual_stride')!=1):
+-            raise ValueError('Offline cache planning requires explicit episode/host H24 G00 every-tick history')
++                or base.modality!='G00' or base.contract.get('visual_stride')!=1):
++            raise ValueError('Offline cache planning requires explicit episode/host G00 every-tick history')
+     if cadence is None and horizon!=24: raise ValueError('Non-H24 caches require an explicit cadence contract')
+     if base.training or any(p.requires_grad for p in base.parameters()):raise ValueError('Base must be completely frozen')
+     binding={'base_checkpoint_sha256','statistics_sha256','data_sha256','residual_statistics_sha256'}
