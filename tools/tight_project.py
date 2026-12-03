@@ -16,6 +16,7 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "ab_sensor_reuse_gate": ("prepare", "tools.ab_sensor_reuse_gate", []),
     "ab_nominal_prefix_gate": ("prepare", "tools.ab_nominal_prefix_gate", []),
     "ab_matched_cache_gate": ("prepare", "tools.ab_matched_cache_gate", []),
     "frontend_sensor_check": ("train", "tools.ab_frontend_sensor", ["check"]),

@@ -297,7 +297,11 @@ class ResidualController:
                 previous_nominal_valid=torch.tensor([self.previous_nominal is not None]))
         if hasattr(self,'sensor_geometry'):
             sensor_time=self.timings.begin('sensor_geometry',tick)
-            record['sensor_geometry']=torch.from_numpy(self.sensor_geometry.packet(packet))[None]
+            if hasattr(self,'sensor_geometry_reuse'):
+                from .sensor_reuse import current
+                value=current(self,episode,tick)
+            else:value=self.sensor_geometry.packet(packet)
+            record['sensor_geometry']=torch.from_numpy(value)[None]
             self.timings.finish(sensor_time)
         inputs=residual_batch([record],0,1,self.device)
         self.timings.finish(input_measured)
@@ -362,4 +366,8 @@ class ResidualController:
         if hasattr(self,'sensor_geometry'):
             result['sensor_geometry']=dict(profile=self.sensor_geometry.config,calibration=self.sensor_geometry.calibration,
                 rows=self.sensor_geometry.records,scope='Actual RGB-D/FK estimates used by the learned student; no truth or expert input')
+            if hasattr(self,'sensor_geometry_reuse'):
+                result['sensor_geometry'].update(reused_from_current_frontend=True,
+                    reuse_count=self.sensor_geometry_reuse_count,extra_estimator_evaluations=0,
+                    timing_scope='Shared frontend estimator timing; duplicate log is not extra computation')
         return result

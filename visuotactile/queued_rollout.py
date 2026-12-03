@@ -239,6 +239,11 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 graph_receipt=install_controller(controller,saved,plan['denoiser_cuda_graph'])
                 atomic_json(output/'denoiser_cuda_graph.json',graph_receipt)
                 metadata['denoiser_cuda_graph']=graph_receipt
+            if plan.get('sensor_geometry_reuse') is not None:
+                from .sensor_reuse import configure
+                reuse_receipt=configure(controller,saved,plan['sensor_geometry_reuse'])
+                atomic_json(output/'sensor_geometry_reuse.json',reuse_receipt)
+                metadata['sensor_geometry_reuse']=reuse_receipt
             render=RenderLanes(env)
         if capture or diagnostic:
             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)

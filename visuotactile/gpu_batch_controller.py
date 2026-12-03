@@ -244,12 +244,19 @@ class GPUBatchedResidualController(BatchedResidualController):
         if getattr(model.vision, 'transdex', False):
             inputs['tactile']['spatial'] = C_spatial[:, None].expand(-1, 2, -1, -1)
         if hasattr(rear,'sensor_geometry'):
-            observed=[]
-            for c,lane,tick in zip(controllers,ids,clocks):
-                sensor_time=c.timings.begin('sensor_geometry',tick)
-                observed.append(torch.from_numpy(c.sensor_geometry.packet(packet,lane)))
-                c.timings.finish(sensor_time)
-            inputs['sensor_geometry']=torch.stack(observed).to(device)[:,None]
+            reuse=[hasattr(c,'sensor_geometry_reuse') for c in controllers]
+            if any(reuse):
+                if not all(reuse) or estimated_front is None:raise ValueError('Incomplete registered geometry reuse')
+                from .sensor_reuse import current
+                for c,tick,b in zip(controllers,clocks,bases):current(c,b.episode,tick)
+                inputs['sensor_geometry']=estimated_front[:,None]
+            else:
+                observed=[]
+                for c,lane,tick in zip(controllers,ids,clocks):
+                    sensor_time=c.timings.begin('sensor_geometry',tick)
+                    observed.append(torch.from_numpy(c.sensor_geometry.packet(packet,lane)))
+                    c.timings.finish(sensor_time)
+                inputs['sensor_geometry']=torch.stack(observed).to(device)[:,None]
         raw, next_state=rear(inputs,stack_lane_trees([c.state for c in controllers]))
         gate=p['contact_valid'] & (p['contact_w_N'].norm(dim=-1).amax(-1)>.1)
         command,delta=rear.compose(nominal,raw[:,0],gate,limits,previous=robot[:,58:87])

@@ -1,0 +1,1845 @@
+{
+  "version": "ab_correction_cycle_v1",
+  "utc": 1796311069.7832592,
+  "pairs": {
+    "A": {
+      "version": "complete_student_policy_v1",
+      "controller": "ResidualController",
+      "frontend": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_A_e60_attempt01/A/training/milestone_epoch_60.pt",
+      "frontend_sha256": "7b47a17af878c419bbc4b29899806a46b990c93a67ea46ca1872ab4f621b70ae",
+      "backend": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/dual_geometry_A_rear60_attempt01/A/training/comparison_epoch_60.pt",
+      "backend_sha256": "d45fb24e2db83852befd00203b527d88f7ce647ccc4fadd08cbb17cf71e0ffb4",
+      "residual_version": "target_residual_transformer60_v1",
+      "supervision": "q_reached",
+      "supervision_inference": null,
+      "modality": "G00",
+      "output": "absolute_joint_position_target_rad",
+      "composition": "bounded nominal plus Transformer correction; actual issued/applied feedback",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "zero_correction_is_valid": true
+    },
+    "B": {
+      "version": "complete_student_policy_v1",
+      "controller": "ResidualController",
+      "frontend": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01/B/training/milestone_epoch_60.pt",
+      "frontend_sha256": "143f4741b10335a4dc8f0141c9d6d975d5022f35c1e5cf47df5ee4ba206eb1f7",
+      "backend": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/dual_geometry_B_rear60_attempt01/B/training/comparison_epoch_60.pt",
+      "backend_sha256": "0781e3f21a248dc578e4b78feabfa02dbfa9ec1459ce1f7e71af8b76416079bd",
+      "residual_version": "target_residual_transformer60_v1",
+      "supervision": "u_expert",
+      "supervision_inference": null,
+      "modality": "G00",
+      "output": "absolute_joint_position_target_rad",
+      "composition": "bounded nominal plus Transformer correction; actual issued/applied feedback",
+      "execution_adapter": {
+        "version": "expert_reachable_postprocessed_v1",
+        "input_space": "postprocessed_absolute_joint_target_rad",
+        "reference": "actual_pre_action_actuator_target_rad",
+        "control_dt": 0.016666666666666666,
+        "dof_speed_scale": 1.5,
+        "arm_moving_average": 0.1,
+        "hand_moving_average": 0.1,
+        "arm_progress": 0.5,
+        "hand_progress": 1.0,
+        "hand_target_cap_rad_s": 2.0,
+        "roundoff_tolerance_rad": 1e-06,
+        "delay": "already_resolved_in_supervision_no_second_queue"
+      },
+      "zero_correction_is_valid": true
+    }
+  },
+  "cases": [
+    {
+      "name": "r02_A_291203108",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203108",
+        "family": "expanded_ab20261203_r02_s291203108",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203108",
+        "seed": 291203108,
+        "event_seed": 291303108,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12744788421325048,
+            0.024094367270680005,
+            0.6304157034746865,
+            0.12647413964340834,
+            0.8939011009207122,
+            -0.37431216141147816,
+            0.21174425522269155
+          ],
+          "table_reset_z": 0.37948606827412856,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.038487750696755654,
+            0.038487750696755654
+          ],
+          "hole_y_range": [
+            -0.03886275346563612,
+            -0.03886275346563612
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "9051fd277481e6590caffdd5d5539f09d248780fa539a7406de25b64a63ef843",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.0340471583565438,
+            -0.011631035588354642
+          ],
+          "object_xy_m": [
+            -0.12744788421325048,
+            0.024094367270680005
+          ],
+          "hole_xy_m": [
+            0.038487750696755654,
+            -0.03886275346563612
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203108",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203108",
+        "family": "expanded_ab20261203_r02_s291203108",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203108",
+        "seed": 291203108,
+        "event_seed": 291303108,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12744788421325048,
+            0.024094367270680005,
+            0.6304157034746865,
+            0.12647413964340834,
+            0.8939011009207122,
+            -0.37431216141147816,
+            0.21174425522269155
+          ],
+          "table_reset_z": 0.37948606827412856,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.038487750696755654,
+            0.038487750696755654
+          ],
+          "hole_y_range": [
+            -0.03886275346563612,
+            -0.03886275346563612
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "9051fd277481e6590caffdd5d5539f09d248780fa539a7406de25b64a63ef843",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.0340471583565438,
+            -0.011631035588354642
+          ],
+          "object_xy_m": [
+            -0.12744788421325048,
+            0.024094367270680005
+          ],
+          "hole_xy_m": [
+            0.038487750696755654,
+            -0.03886275346563612
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203109",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203109",
+        "family": "expanded_ab20261203_r02_s291203109",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203109",
+        "seed": 291203109,
+        "event_seed": 291303109,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12662925181496512,
+            0.02663529344036923,
+            0.6310823058612042,
+            0.13398546675842296,
+            0.887913742750661,
+            -0.3827668486785018,
+            0.21713297702310438
+          ],
+          "table_reset_z": 0.3798298008243639,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.03843231739167357,
+            0.03843231739167357
+          ],
+          "hole_y_range": [
+            -0.03847390512962476,
+            -0.03847390512962476
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "2777fa3505f87567b2a470f6c68eed404cf74833f72a91eb4485d61021446f03",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03322852595825842,
+            -0.009090109418665414
+          ],
+          "object_xy_m": [
+            -0.12662925181496512,
+            0.02663529344036923
+          ],
+          "hole_xy_m": [
+            0.03843231739167357,
+            -0.03847390512962476
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203109",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203109",
+        "family": "expanded_ab20261203_r02_s291203109",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203109",
+        "seed": 291203109,
+        "event_seed": 291303109,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12662925181496512,
+            0.02663529344036923,
+            0.6310823058612042,
+            0.13398546675842296,
+            0.887913742750661,
+            -0.3827668486785018,
+            0.21713297702310438
+          ],
+          "table_reset_z": 0.3798298008243639,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.03843231739167357,
+            0.03843231739167357
+          ],
+          "hole_y_range": [
+            -0.03847390512962476,
+            -0.03847390512962476
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "2777fa3505f87567b2a470f6c68eed404cf74833f72a91eb4485d61021446f03",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03322852595825842,
+            -0.009090109418665414
+          ],
+          "object_xy_m": [
+            -0.12662925181496512,
+            0.02663529344036923
+          ],
+          "hole_xy_m": [
+            0.03843231739167357,
+            -0.03847390512962476
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203110",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203110",
+        "family": "expanded_ab20261203_r02_s291203110",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203110",
+        "seed": 291203110,
+        "event_seed": 291303110,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12577307501277818,
+            0.023212732437837655,
+            0.6312502756380063,
+            0.13300665744196746,
+            0.8906156183945857,
+            -0.381490560153889,
+            0.20875371107447027
+          ],
+          "table_reset_z": 0.38092959187487535,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04198946448772577,
+            0.04198946448772577
+          ],
+          "hole_y_range": [
+            -0.0397936761293092,
+            -0.0397936761293092
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "f31111ab4dd411f3d8e0f76f86ed3afec0a6ea7e9277db355386a4b5d8752848",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03237234915607147,
+            -0.01251267042119699
+          ],
+          "object_xy_m": [
+            -0.12577307501277818,
+            0.023212732437837655
+          ],
+          "hole_xy_m": [
+            0.04198946448772577,
+            -0.0397936761293092
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203110",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203110",
+        "family": "expanded_ab20261203_r02_s291203110",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203110",
+        "seed": 291203110,
+        "event_seed": 291303110,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12577307501277818,
+            0.023212732437837655,
+            0.6312502756380063,
+            0.13300665744196746,
+            0.8906156183945857,
+            -0.381490560153889,
+            0.20875371107447027
+          ],
+          "table_reset_z": 0.38092959187487535,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04198946448772577,
+            0.04198946448772577
+          ],
+          "hole_y_range": [
+            -0.0397936761293092,
+            -0.0397936761293092
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "f31111ab4dd411f3d8e0f76f86ed3afec0a6ea7e9277db355386a4b5d8752848",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03237234915607147,
+            -0.01251267042119699
+          ],
+          "object_xy_m": [
+            -0.12577307501277818,
+            0.023212732437837655
+          ],
+          "hole_xy_m": [
+            0.04198946448772577,
+            -0.0397936761293092
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203111",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203111",
+        "family": "expanded_ab20261203_r02_s291203111",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203111",
+        "seed": 291203111,
+        "event_seed": 291303111,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.1241174249700433,
+            0.025776374825147153,
+            0.6311968699956569,
+            0.12406148722986389,
+            0.8923353852818537,
+            -0.3734262387845515,
+            0.2211317746810024
+          ],
+          "table_reset_z": 0.38095254652322014,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04305884477179952,
+            0.04305884477179952
+          ],
+          "hole_y_range": [
+            -0.040383965104186605,
+            -0.040383965104186605
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "47fb54c78cfcc1c03ad696b5301d46f6956f4fd6cfdedd7a3f206b7f3f006c8f",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03071669911333661,
+            -0.009949028033887492
+          ],
+          "object_xy_m": [
+            -0.1241174249700433,
+            0.025776374825147153
+          ],
+          "hole_xy_m": [
+            0.04305884477179952,
+            -0.040383965104186605
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203111",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203111",
+        "family": "expanded_ab20261203_r02_s291203111",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203111",
+        "seed": 291203111,
+        "event_seed": 291303111,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.1241174249700433,
+            0.025776374825147153,
+            0.6311968699956569,
+            0.12406148722986389,
+            0.8923353852818537,
+            -0.3734262387845515,
+            0.2211317746810024
+          ],
+          "table_reset_z": 0.38095254652322014,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04305884477179952,
+            0.04305884477179952
+          ],
+          "hole_y_range": [
+            -0.040383965104186605,
+            -0.040383965104186605
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "47fb54c78cfcc1c03ad696b5301d46f6956f4fd6cfdedd7a3f206b7f3f006c8f",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03071669911333661,
+            -0.009949028033887492
+          ],
+          "object_xy_m": [
+            -0.1241174249700433,
+            0.025776374825147153
+          ],
+          "hole_xy_m": [
+            0.04305884477179952,
+            -0.040383965104186605
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203112",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203112",
+        "family": "expanded_ab20261203_r02_s291203112",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203112",
+        "seed": 291203112,
+        "event_seed": 291303112,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12454107296970274,
+            0.02378076790009887,
+            0.6284195481678924,
+            0.11289757543814341,
+            0.892963814929429,
+            -0.3842385795436954,
+            0.20550081922770796
+          ],
+          "table_reset_z": 0.3794195724756177,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.040637750226619675,
+            0.040637750226619675
+          ],
+          "hole_y_range": [
+            -0.0376482205005719,
+            -0.0376482205005719
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "963200583d6552409bb42548992bb04e0c5c7164e3b51402d727d163d31b8f6e",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.031140347112996035,
+            -0.011944634958935775
+          ],
+          "object_xy_m": [
+            -0.12454107296970274,
+            0.02378076790009887
+          ],
+          "hole_xy_m": [
+            0.040637750226619675,
+            -0.0376482205005719
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203112",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203112",
+        "family": "expanded_ab20261203_r02_s291203112",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203112",
+        "seed": 291203112,
+        "event_seed": 291303112,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12454107296970274,
+            0.02378076790009887,
+            0.6284195481678924,
+            0.11289757543814341,
+            0.892963814929429,
+            -0.3842385795436954,
+            0.20550081922770796
+          ],
+          "table_reset_z": 0.3794195724756177,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.040637750226619675,
+            0.040637750226619675
+          ],
+          "hole_y_range": [
+            -0.0376482205005719,
+            -0.0376482205005719
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "963200583d6552409bb42548992bb04e0c5c7164e3b51402d727d163d31b8f6e",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.031140347112996035,
+            -0.011944634958935775
+          ],
+          "object_xy_m": [
+            -0.12454107296970274,
+            0.02378076790009887
+          ],
+          "hole_xy_m": [
+            0.040637750226619675,
+            -0.0376482205005719
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203113",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203113",
+        "family": "expanded_ab20261203_r02_s291203113",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203113",
+        "seed": 291203113,
+        "event_seed": 291303113,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12454551475576653,
+            0.024860467904297044,
+            0.6304634588469193,
+            0.12863566562329012,
+            0.8868938125313022,
+            -0.38647928841606843,
+            0.21795894217696257
+          ],
+          "table_reset_z": 0.3790734463252407,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04143020463407033,
+            0.04143020463407033
+          ],
+          "hole_y_range": [
+            -0.04010246099694992,
+            -0.04010246099694992
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "be86fd6c1c25e0a6630072a63aea3628d32fc053de6f4ebf341a034e65b56139",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03114478889905984,
+            -0.010864934954737601
+          ],
+          "object_xy_m": [
+            -0.12454551475576653,
+            0.024860467904297044
+          ],
+          "hole_xy_m": [
+            0.04143020463407033,
+            -0.04010246099694992
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203113",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203113",
+        "family": "expanded_ab20261203_r02_s291203113",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203113",
+        "seed": 291203113,
+        "event_seed": 291303113,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12454551475576653,
+            0.024860467904297044,
+            0.6304634588469193,
+            0.12863566562329012,
+            0.8868938125313022,
+            -0.38647928841606843,
+            0.21795894217696257
+          ],
+          "table_reset_z": 0.3790734463252407,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04143020463407033,
+            0.04143020463407033
+          ],
+          "hole_y_range": [
+            -0.04010246099694992,
+            -0.04010246099694992
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "be86fd6c1c25e0a6630072a63aea3628d32fc053de6f4ebf341a034e65b56139",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03114478889905984,
+            -0.010864934954737601
+          ],
+          "object_xy_m": [
+            -0.12454551475576653,
+            0.024860467904297044
+          ],
+          "hole_xy_m": [
+            0.04143020463407033,
+            -0.04010246099694992
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203114",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203114",
+        "family": "expanded_ab20261203_r02_s291203114",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203114",
+        "seed": 291203114,
+        "event_seed": 291303114,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12761411640623951,
+            0.02406337831899779,
+            0.6282586986121286,
+            0.13099380722486592,
+            0.8900518548158147,
+            -0.3819402072680878,
+            0.2115894758862532
+          ],
+          "table_reset_z": 0.3797487020703082,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04012313298953484,
+            0.04012313298953484
+          ],
+          "hole_y_range": [
+            -0.04097260889206188,
+            -0.04097260889206188
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "96fa729d2e3e34d551444ad4ed2c06107ef97ccf0b99a39b8cd31339c90cb800",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03421339054953281,
+            -0.011662024540036857
+          ],
+          "object_xy_m": [
+            -0.12761411640623951,
+            0.02406337831899779
+          ],
+          "hole_xy_m": [
+            0.04012313298953484,
+            -0.04097260889206188
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203114",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203114",
+        "family": "expanded_ab20261203_r02_s291203114",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203114",
+        "seed": 291203114,
+        "event_seed": 291303114,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12761411640623951,
+            0.02406337831899779,
+            0.6282586986121286,
+            0.13099380722486592,
+            0.8900518548158147,
+            -0.3819402072680878,
+            0.2115894758862532
+          ],
+          "table_reset_z": 0.3797487020703082,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04012313298953484,
+            0.04012313298953484
+          ],
+          "hole_y_range": [
+            -0.04097260889206188,
+            -0.04097260889206188
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "96fa729d2e3e34d551444ad4ed2c06107ef97ccf0b99a39b8cd31339c90cb800",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03421339054953281,
+            -0.011662024540036857
+          ],
+          "object_xy_m": [
+            -0.12761411640623951,
+            0.02406337831899779
+          ],
+          "hole_xy_m": [
+            0.04012313298953484,
+            -0.04097260889206188
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "task_regression_takeover_v2",
+          "stage": "any",
+          "confirm_ticks": 2,
+          "window": 12,
+          "height_loss_m": 0.01,
+          "relative_slip_m": 0.012,
+          "goal_regression_m": 0.02,
+          "near_root_m": 0.08,
+          "stall_ticks": 72,
+          "stall_progress_m": 0.002,
+          "alignment_floor_m": 0.015
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    },
+    {
+      "name": "r02_A_291203115",
+      "role": "A",
+      "spec": {
+        "identity": "r02_A_291203115",
+        "family": "expanded_ab20261203_r02_s291203115",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203115",
+        "seed": 291203115,
+        "event_seed": 291303115,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12378525715783625,
+            0.024868963742308188,
+            0.6285397871320049,
+            0.1201328255445043,
+            0.8920612243180924,
+            -0.38207494640778344,
+            0.20931727508362918
+          ],
+          "table_reset_z": 0.3801820724593117,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04545376656267918,
+            0.04545376656267918
+          ],
+          "hole_y_range": [
+            -0.03772374382240362,
+            -0.03772374382240362
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "79a60e75d9c8fc44f32a9c45baa334b8c2fd3926d23262374bccc95fe7a54695",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03038453130112955,
+            -0.010856439116726457
+          ],
+          "object_xy_m": [
+            -0.12378525715783625,
+            0.024868963742308188
+          ],
+          "hole_xy_m": [
+            0.04545376656267918,
+            -0.03772374382240362
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/A/state_data/data.json"
+    },
+    {
+      "name": "r02_B_291203115",
+      "role": "B",
+      "spec": {
+        "identity": "r02_B_291203115",
+        "family": "expanded_ab20261203_r02_s291203115",
+        "split": "train",
+        "cohort": "dagger_train",
+        "source_identity": "preregistered_ab20261203_r02_s291203115",
+        "seed": 291203115,
+        "event_seed": 291303115,
+        "narrow_reset": {
+          "fixed_start_pose": [
+            -0.12378525715783625,
+            0.024868963742308188,
+            0.6285397871320049,
+            0.1201328255445043,
+            0.8920612243180924,
+            -0.38207494640778344,
+            0.20931727508362918
+          ],
+          "table_reset_z": 0.3801820724593117,
+          "table_reset_z_range": 0.0,
+          "reset_dof_pos_random_interval_arm": 0.0075,
+          "reset_dof_pos_random_interval_fingers": 0.0075,
+          "reset_dof_vel_random_interval": 0.03,
+          "hole_x_range": [
+            0.04545376656267918,
+            0.04545376656267918
+          ],
+          "hole_y_range": [
+            -0.03772374382240362,
+            -0.03772374382240362
+          ]
+        },
+        "collision_gate": "live_collision_mesh_bounds_v1",
+        "takeover_tick": 1000000000,
+        "training_expansion": {
+          "version": "preregistered_training_families_v1",
+          "registry_id": "ab20261203_r02",
+          "path": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_attempt01/training_expansion_registry.json",
+          "sha256": "410889eb57ed72fc05b8bae000d69b481e4dd196312e965039eeadfa4f8721e6"
+        },
+        "initial_configuration_sha256": "79a60e75d9c8fc44f32a9c45baa334b8c2fd3926d23262374bccc95fe7a54695",
+        "layout": {
+          "version": "peg_spacing_reset_v1",
+          "distance_m": 0.1,
+          "translation_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "hole_unchanged": true
+        },
+        "reset_admission": {
+          "unshifted_object_xy_m": [
+            -0.03038453130112955,
+            -0.010856439116726457
+          ],
+          "object_xy_m": [
+            -0.12378525715783625,
+            0.024868963742308188
+          ],
+          "hole_xy_m": [
+            0.04545376656267918,
+            -0.03772374382240362
+          ],
+          "displacement_xy_m": [
+            -0.0934007258567067,
+            0.035725402859034645
+          ],
+          "tolerance_m": 1e-05
+        }
+      },
+      "dagger": {
+        "version": "expert_takeover_position_v1",
+        "expert_speed": {
+          "kind": "closed_loop",
+          "arm": 0.5,
+          "hand": 1.0,
+          "phase": "all",
+          "hand_target_cap_rad_s": 2.0
+        },
+        "trigger": {
+          "version": "layout_multistage_recovery_v1",
+          "stage": "alignment",
+          "transport_xy_m": 0.07,
+          "near_root_m": 0.07,
+          "alignment_keypoint_m": 0.035,
+          "held_window": 12,
+          "confirm_ticks": 2,
+          "weak_relative_drift_m": 0.015,
+          "weak_root_m": 0.08
+        }
+      },
+      "video": false,
+      "source_data": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round01_recovery01/learning_cache_recovery01/B/state_data/data.json"
+    }
+  ],
+  "profiles": {
+    "A": {
+      "version": "registered_student_cadence_collection_v1",
+      "frontend_sha256": "7b47a17af878c419bbc4b29899806a46b990c93a67ea46ca1872ab4f621b70ae",
+      "backend_sha256": "d45fb24e2db83852befd00203b527d88f7ce647ccc4fadd08cbb17cf71e0ffb4",
+      "inference_planning": {
+        "version": "matched_backend_deployment_v1",
+        "horizon": 24,
+        "planning_stride": 6,
+        "training_cache_stride": 6,
+        "frontend_commit": 12,
+        "native_hz": 60,
+        "physics_hz": 120,
+        "plan_hz": 10.0,
+        "inference_steps": 16,
+        "planning_cadence": {
+          "version": "matched_nominal_cadence_v1",
+          "horizon": 24,
+          "planning_stride": 6,
+          "frontend_commit": 12,
+          "native_hz": 60,
+          "physics_hz": 120,
+          "inference_steps": 16,
+          "sampler_seed": 7091
+        },
+        "scope": "Frozen source frontend; newly trained backend with matching nominal cache cadence"
+      },
+      "teacher": "Frozen local Play2Perfect expert; privileged collection only",
+      "supervision": "Only actual expert-executed valid suffix after the existing two-tick handoff exclusion",
+      "frontend_targets": {
+        "A": "q_reached[t]=q[t+1]",
+        "B": "u_expert[t]"
+      },
+      "backend_target": "u_expert[t]",
+      "causal_history": "Complete student prefix retained without expert labels; per-control-tick observations and feedback",
+      "training_anchor_stride": 12,
+      "matched_future_cache_stride": 6,
+      "fallback": false,
+      "task_success_and_executor_unchanged": true
+    },
+    "B": {
+      "version": "registered_student_cadence_collection_v1",
+      "frontend_sha256": "143f4741b10335a4dc8f0141c9d6d975d5022f35c1e5cf47df5ee4ba206eb1f7",
+      "backend_sha256": "0781e3f21a248dc578e4b78feabfa02dbfa9ec1459ce1f7e71af8b76416079bd",
+      "inference_planning": {
+        "version": "matched_backend_deployment_v1",
+        "horizon": 12,
+        "planning_stride": 3,
+        "training_cache_stride": 3,
+        "frontend_commit": 12,
+        "native_hz": 60,
+        "physics_hz": 120,
+        "plan_hz": 20.0,
+        "inference_steps": 16,
+        "planning_cadence": {
+          "version": "matched_nominal_cadence_v1",
+          "horizon": 12,
+          "planning_stride": 3,
+          "frontend_commit": 12,
+          "native_hz": 60,
+          "physics_hz": 120,
+          "inference_steps": 16,
+          "sampler_seed": 7091,
+          "frontend_prediction_window": "trained_h12_v1"
+        },
+        "scope": "Frozen source frontend; newly trained backend with matching nominal cache cadence"
+      },
+      "teacher": "Frozen local Play2Perfect expert; privileged collection only",
+      "supervision": "Only actual expert-executed valid suffix after the existing two-tick handoff exclusion",
+      "frontend_targets": {
+        "A": "q_reached[t]=q[t+1]",
+        "B": "u_expert[t]"
+      },
+      "backend_target": "u_expert[t]",
+      "causal_history": "Complete student prefix retained without expert labels; per-control-tick observations and feedback",
+      "training_anchor_stride": 12,
+      "matched_future_cache_stride": 3,
+      "fallback": false,
+      "task_success_and_executor_unchanged": true
+    }
+  },
+  "selection_receipt": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_round02_selection.json",
+  "selection_sha256": "8ded1e0a3515a55448d83173c6016e2cbaf23bfe7c75319d506ac276b269c96c",
+  "opportunities": 16,
+  "families": [
+    291203108,
+    291203109,
+    291203110,
+    291203111,
+    291203112,
+    291203113,
+    291203114,
+    291203115
+  ],
+  "screen_cycle": [
+    {
+      "version": "task_regression_takeover_v2",
+      "stage": "any",
+      "confirm_ticks": 2,
+      "window": 12,
+      "height_loss_m": 0.01,
+      "relative_slip_m": 0.012,
+      "goal_regression_m": 0.02,
+      "near_root_m": 0.08,
+      "stall_ticks": 72,
+      "stall_progress_m": 0.002,
+      "alignment_floor_m": 0.015
+    },
+    {
+      "version": "layout_multistage_recovery_v1",
+      "stage": "alignment",
+      "transport_xy_m": 0.07,
+      "near_root_m": 0.07,
+      "alignment_keypoint_m": 0.035,
+      "held_window": 12,
+      "confirm_ticks": 2,
+      "weak_relative_drift_m": 0.015,
+      "weak_root_m": 0.08
+    },
+    {
+      "version": "task_regression_takeover_v2",
+      "stage": "any",
+      "confirm_ticks": 2,
+      "window": 12,
+      "height_loss_m": 0.01,
+      "relative_slip_m": 0.012,
+      "goal_regression_m": 0.02,
+      "near_root_m": 0.08,
+      "stall_ticks": 72,
+      "stall_progress_m": 0.002,
+      "alignment_floor_m": 0.015
+    },
+    {
+      "version": "layout_multistage_recovery_v1",
+      "stage": "alignment",
+      "transport_xy_m": 0.07,
+      "near_root_m": 0.07,
+      "alignment_keypoint_m": 0.035,
+      "held_window": 12,
+      "confirm_ticks": 2,
+      "weak_relative_drift_m": 0.015,
+      "weak_root_m": 0.08
+    },
+    {
+      "version": "task_regression_takeover_v2",
+      "stage": "any",
+      "confirm_ticks": 2,
+      "window": 12,
+      "height_loss_m": 0.01,
+      "relative_slip_m": 0.012,
+      "goal_regression_m": 0.02,
+      "near_root_m": 0.08,
+      "stall_ticks": 72,
+      "stall_progress_m": 0.002,
+      "alignment_floor_m": 0.015
+    },
+    {
+      "version": "layout_multistage_recovery_v1",
+      "stage": "alignment",
+      "transport_xy_m": 0.07,
+      "near_root_m": 0.07,
+      "alignment_keypoint_m": 0.035,
+      "held_window": 12,
+      "confirm_ticks": 2,
+      "weak_relative_drift_m": 0.015,
+      "weak_root_m": 0.08
+    },
+    {
+      "version": "task_regression_takeover_v2",
+      "stage": "any",
+      "confirm_ticks": 2,
+      "window": 12,
+      "height_loss_m": 0.01,
+      "relative_slip_m": 0.012,
+      "goal_regression_m": 0.02,
+      "near_root_m": 0.08,
+      "stall_ticks": 72,
+      "stall_progress_m": 0.002,
+      "alignment_floor_m": 0.015
+    },
+    {
+      "version": "layout_multistage_recovery_v1",
+      "stage": "alignment",
+      "transport_xy_m": 0.07,
+      "near_root_m": 0.07,
+      "alignment_keypoint_m": 0.035,
+      "held_window": 12,
+      "confirm_ticks": 2,
+      "weak_relative_drift_m": 0.015,
+      "weak_root_m": 0.08
+    }
+  ],
+  "expert_is_training_only": true,
+  "purpose": "New training families: alternating existing all-stage0 regression and held35mm alignment screens; no fixed-time fallback",
+  "training_plan": "Admit only verified successful actual expert suffixes, preserve full causal prefix; then actual frontend and matched-backend continuation",
+  "scope": "Training collection with four families per screen; not a causal comparison between screens; failures and untriggered opportunities retained",
+  "retry_policy": {
+    "max_attempts_per_opportunity": 3,
+    "startup_timeout_s": 300,
+    "stalled_active_worker_s": 300,
+    "physical_failures_never_retried": true,
+    "illegal_initializations_never_replaced": true,
+    "eligibility": "Technical initialization or worker error only; retain each attempt; never retry a completed physical failure"
+  },
+  "final_test_opened": false,
+  "inference_optimization": {
+    "version": "current_front_geometry_feedback_reuse_v1",
+    "gate": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_reuse_cuda_gate_attempt02/result.json",
+    "gate_sha256": "f32b2e7c60432879671ec3b25240513f7e8d99ec1cd41f2769d61992f0518c85",
+    "scope": "Share the current same-estimator geometry; actual GPU commands/history/plan/RNG exact on two25-frame histories per role. No full autonomous latency benefit claimed"
+  }
+}
