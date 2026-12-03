@@ -273,6 +273,9 @@ def residual_batch(records,start,stop,device):
     if any(k in r for r in records for k in extra):
         if not all(all(k in r for k in extra) for r in records):raise ValueError('Incomplete previous nominal/cursor contract')
         keys+=extra
+    if any('sensor_geometry' in r for r in records):
+        if not all('sensor_geometry' in r for r in records):raise ValueError('Incomplete sensor geometry batch')
+        keys+=('sensor_geometry',)
     inputs={k:tensor([padded(r[k],start,stop) for r in records]) for k in keys}
     inputs['tactile']={k:tensor([padded(r['tactile'][k],2*start,2*stop) for r in records]) for k in records[0]['tactile']}
     inputs['tactile_valid']=tensor([padded(r['tactile_valid'],2*start,2*stop) for r in records])

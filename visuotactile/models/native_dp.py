@@ -597,6 +597,9 @@ class TargetResidual(nn.Module):
         memory_state = state.get('memory', robot.new_zeros(batch, self.width))
         history = state.get('history', robot.new_zeros(batch, self.history_ticks, self.width))
         history_valid = state.get('history_valid', torch.zeros(batch, self.history_ticks, dtype=torch.bool, device=robot.device))
+        geometry = self.sensor_geometry(inputs['sensor_geometry']) if hasattr(self,'sensor_geometry') else None
+        if geometry is not None and geometry.shape != (batch,steps,self.width):
+            raise ValueError('Sensor geometry and robot tick shapes differ')
         queries, summaries, histories, history_masks = [], [], [], []
         for tick in range(steps):
             active = valid[:, tick, None]
@@ -604,6 +607,7 @@ class TargetResidual(nn.Module):
             motion_state = torch.where(active, self.motion(normalized[:, tick], motion_state), motion_state)
             feedback = self.feedback(torch.cat((visual_state, tactile[:, tick], motion_state,
                 previous_nominal[:, tick], previous_valid[:, tick, None].to(robot.dtype)), -1))
+            if geometry is not None:feedback = feedback + geometry[:, tick]
             memory_state = torch.where(active, self.memory(feedback, memory_state), memory_state)
             if not state_only:
                 queries.append(feedback + memory_state + self.plan_cursor(cursor[:, tick]))
@@ -769,5 +773,11 @@ def load_residual(payload, device='cpu'):
     if configuration.get('perception_encoder') == 'transdex_C_perception_v1':
         from ..transdex_models import install_backend
         model = install_backend(model)
+    if configuration.get('sensor_geometry') is not None:
+        from ..sensor_feedback import install
+        audit=configuration.get('sensor_geometry_initialization',{})
+        if payload.get('updates',0)<1 or audit.get('requires_training_before_deployment') is not True:
+            raise ValueError('Sensor-conditioned backend requires new training and initialization receipt')
+        model=install(model,configuration['sensor_geometry'])
     model.load_state_dict(state)
     return model.eval()

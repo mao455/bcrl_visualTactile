@@ -1243,6 +1243,15 @@ def residual_setup(root, *, selected=False, smoke=False):
             raise ValueError('DAgger nominal episode cache source identity differs')
         configuration['supervision_mask_sha256']=index['supervision_mask_sha256']
         del saved
+    if v.get('sensor_geometry') is not None:
+        from .sensor_feedback import install,attach_records
+        if not v.get('continuation_from'):raise ValueError('Sensor variant requires a complete trained A/B source')
+        model=install(model,v['sensor_geometry'])
+        configuration['sensor_geometry_cache_audit']=attach_records(records,data,v['sensor_geometry'])
+        configuration['sensor_geometry_initialization']=dict(old_parameters_and_buffers_preserved=True,
+            new_parameters='sensor_geometry.net only; final layer zero',requires_training_before_deployment=True)
+        configuration['architecture']=model.architecture()
+        configuration['architecture']['sensor_geometry']=v['sensor_geometry']
     if tick_window is not None:
         configuration['history']='current-weight full prefix only after optimizer update; unchanged-weight detached carry between32tick chunks'
     from .fresh_recovery import fresh_recovery_plan

@@ -251,6 +251,9 @@ class ResidualController:
         self.timings=InferenceTimings(self.device)
         self.action_scale_cpu=self.residual.action_scale.detach().cpu()
         self.residual_scales_cpu=self.residual.scales.detach().cpu()
+        if config.get('sensor_geometry') is not None:
+            from .sensor_feedback import OnlineGeometry
+            self.sensor_geometry=OnlineGeometry(config['sensor_geometry'],metadata)
 
     @torch.no_grad()
     def prepare_feedback(self,packet,diagnostics=None,*,nominal=None):
@@ -278,6 +281,10 @@ class ResidualController:
             record.update(plan_cursor=torch.tensor([tick%self.planning_stride]),
                 previous_nominal=torch.zeros_like(nominal) if self.previous_nominal is None else self.previous_nominal,
                 previous_nominal_valid=torch.tensor([self.previous_nominal is not None]))
+        if hasattr(self,'sensor_geometry'):
+            sensor_time=self.timings.begin('sensor_geometry',tick)
+            record['sensor_geometry']=torch.from_numpy(self.sensor_geometry.packet(packet))[None]
+            self.timings.finish(sensor_time)
         inputs=residual_batch([record],0,1,self.device)
         self.timings.finish(input_measured)
         self._pending_feedback=(packet,nominal,tick,measured)
@@ -338,4 +345,7 @@ class ResidualController:
             pending_cuda_events=base['pending_cuda_events']+residual['pending_cuda_events'],
             residual_scope='residual_forward_compose includes Transformer/recurrence/composition and original CPU result copies; combined_controller additionally includes nominal and residual input preparation')
         if hasattr(self,'batch_observed_counts'):result['batch_observed_counts']=dict(self.batch_observed_counts)
+        if hasattr(self,'sensor_geometry'):
+            result['sensor_geometry']=dict(profile=self.sensor_geometry.config,calibration=self.sensor_geometry.calibration,
+                rows=self.sensor_geometry.records,scope='Actual RGB-D/FK estimates used by the learned student; no truth or expert input')
         return result

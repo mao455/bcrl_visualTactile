@@ -1,0 +1,281 @@
+{
+  "version": "full_trajectory_batch_learning_v1",
+  "full_trajectory_batch": {
+    "version": "full_trajectory_batch_v1",
+    "batch_size": 2,
+    "grouping": "adjacent_registered_deck_visits",
+    "tail_policy": "keep_singleton",
+    "loss_reduction": "mean_per_trajectory_in_actual_batch",
+    "optimizer_steps": "one_per_batch",
+    "ema_steps": "one_per_optimizer_step",
+    "learning_rate": "unchanged_no_automatic_scaling",
+    "geometry": "original_selection_per_visit",
+    "noise": "original_randn_then_randint_per_visit",
+    "history": "independent_complete_real_prefix"
+  },
+  "epoch": 8,
+  "batch_index": 36,
+  "updates": 288,
+  "visits_seen": 576,
+  "visits": [
+    {
+      "episode": "r03_B_layout10_train_28817012_phase_alignment",
+      "anchors": 6,
+      "target_ticks": 70,
+      "visual_frames": 358,
+      "parts": {
+        "base": 0.001421585213392973,
+        "position": 4.742103101307293e-06,
+        "rotation": 0.00013929634587839246,
+        "hand_geometry": 0.0721215009689331
+      },
+      "loss": 0.0014275115083349603,
+      "loss_weight": 0.5,
+      "geometry": {
+        "rows": [
+          {
+            "stage": 1,
+            "required_contacts": 1,
+            "minimum_distance_m": -0.0029365739319473505,
+            "fingertip_distance_m": [
+              -0.0029365739319473505,
+              0.011067990213632584,
+              0.08467307686805725,
+              0.006202355958521366,
+              0.03181319683790207
+            ],
+            "required_contact_mask": [
+              true,
+              false,
+              false,
+              false,
+              false
+            ],
+            "maximum_penetration_violation_m": 0.0019365738844498992,
+            "maximum_required_contact_gap_violation_m": 0.0,
+            "penetrating_colliders": 1,
+            "violated_required_contacts": 0,
+            "penetration_loss": 0.1442430019378662,
+            "contact_loss": 0.0,
+            "contact_hand_gradient_norm_per_rad": 0.0,
+            "penetration_hand_gradient_norm_per_rad": 11.774188995361328,
+            "geometry_loss": 0.1442430019378662,
+            "included": true
+          },
+          {
+            "stage": 2,
+            "required_contacts": 0,
+            "minimum_distance_m": 0.0025165353436022997,
+            "fingertip_distance_m": [
+              0.0025165353436022997,
+              0.020219532772898674,
+              0.09154074639081955,
+              0.017885416746139526,
+              0.0407499298453331
+            ],
+            "required_contact_mask": [
+              false,
+              false,
+              false,
+              false,
+              false
+            ],
+            "maximum_penetration_violation_m": 0.0,
+            "maximum_required_contact_gap_violation_m": 0.0,
+            "penetrating_colliders": 0,
+            "violated_required_contacts": 0,
+            "penetration_loss": 0.0,
+            "contact_loss": 0.0,
+            "contact_hand_gradient_norm_per_rad": 0.0,
+            "penetration_hand_gradient_norm_per_rad": 0.0,
+            "geometry_loss": 0.0,
+            "included": true
+          }
+        ],
+        "attempted": 2,
+        "included": 2,
+        "dropped": 0,
+        "contact_rows": 1,
+        "noncontact_rows": 1,
+        "required_contacts": 1,
+        "elapsed_s": 0.007620953998412006,
+        "distance_evaluations": 2,
+        "collision_pairs_per_configuration": 52,
+        "identity": "physx_reconstructed_convex_surface_fcl_witness_v1",
+        "loss_identity": "hand_surface_soft_hinge_v1",
+        "distance_unit": "m",
+        "loss_unit": "dimensionless",
+        "solver_calls": 0,
+        "arm_gradient": "detached",
+        "reduction": "per row: mean collision penetration + mean required-finger gap",
+        "selected_locations": [
+          [
+            4,
+            9
+          ],
+          [
+            4,
+            11
+          ]
+        ],
+        "update_selected_count": 2,
+        "normalization": "sum selected row losses / complete-update selected count; outer accumulator adds directly"
+      },
+      "frozen_visual_io": {
+        "profile": {
+          "version": "frozen_visual_mapped_current_v3",
+          "torch_load_mmap": true,
+          "lifetime": "current_episode_or_current_B2_visits_only",
+          "learned_state_cache": false
+        },
+        "identity": "r03_B_layout10_train_28817012_phase_alignment",
+        "tensor_load_s": 0.0003984909999417141,
+        "file_bytes": 477590441,
+        "loaded_storage_bytes": 477587394,
+        "extra_clone_bytes": 0,
+        "scope": "Mapped storage extent, NOT resident/private allocated RAM; pages fault during consumption"
+      },
+      "episode_index": 71,
+      "episode_visit": 8
+    },
+    {
+      "episode": "r05_B_layout10_train_28817026_phase_near",
+      "anchors": 15,
+      "target_ticks": 177,
+      "visual_frames": 336,
+      "parts": {
+        "base": 0.0011751221027225256,
+        "position": 7.43212922316161e-06,
+        "rotation": 6.170518463477492e-05,
+        "hand_geometry": 0.015054077841341496
+      },
+      "loss": 0.0011794895204648988,
+      "loss_weight": 0.5,
+      "geometry": {
+        "rows": [
+          {
+            "stage": 1,
+            "required_contacts": 3,
+            "minimum_distance_m": -0.0016831676475703716,
+            "fingertip_distance_m": [
+              0.002297718310728669,
+              -0.0007073991000652313,
+              0.07762932032346725,
+              -0.0016831676475703716,
+              0.007320939563214779
+            ],
+            "required_contact_mask": [
+              true,
+              true,
+              false,
+              true,
+              false
+            ],
+            "maximum_penetration_violation_m": 0.0006831676000729203,
+            "maximum_required_contact_gap_violation_m": 0.00029771821573376656,
+            "penetrating_colliders": 2,
+            "violated_required_contacts": 1,
+            "penetration_loss": 0.02272181212902069,
+            "contact_loss": 0.0073863435536623,
+            "contact_hand_gradient_norm_per_rad": 3.6114087104797363,
+            "penetration_hand_gradient_norm_per_rad": 5.595762252807617,
+            "geometry_loss": 0.03010815568268299,
+            "included": true
+          },
+          {
+            "stage": 2,
+            "required_contacts": 0,
+            "minimum_distance_m": 0.007425584364682436,
+            "fingertip_distance_m": [
+              0.01348302885890007,
+              0.01628434844315052,
+              0.08397282660007477,
+              0.01890711486339569,
+              0.03691389784216881
+            ],
+            "required_contact_mask": [
+              false,
+              false,
+              false,
+              false,
+              false
+            ],
+            "maximum_penetration_violation_m": 0.0,
+            "maximum_required_contact_gap_violation_m": 0.0,
+            "penetrating_colliders": 0,
+            "violated_required_contacts": 0,
+            "penetration_loss": 0.0,
+            "contact_loss": 0.0,
+            "contact_hand_gradient_norm_per_rad": 0.0,
+            "penetration_hand_gradient_norm_per_rad": 0.0,
+            "geometry_loss": 0.0,
+            "included": true
+          }
+        ],
+        "attempted": 2,
+        "included": 2,
+        "dropped": 0,
+        "contact_rows": 1,
+        "noncontact_rows": 1,
+        "required_contacts": 3,
+        "elapsed_s": 0.007039998999971431,
+        "distance_evaluations": 2,
+        "collision_pairs_per_configuration": 52,
+        "identity": "physx_reconstructed_convex_surface_fcl_witness_v1",
+        "loss_identity": "hand_surface_soft_hinge_v1",
+        "distance_unit": "m",
+        "loss_unit": "dimensionless",
+        "solver_calls": 0,
+        "arm_gradient": "detached",
+        "reduction": "per row: mean collision penetration + mean required-finger gap",
+        "selected_locations": [
+          [
+            13,
+            2
+          ],
+          [
+            13,
+            10
+          ]
+        ],
+        "update_selected_count": 2,
+        "normalization": "sum selected row losses / complete-update selected count; outer accumulator adds directly"
+      },
+      "frozen_visual_io": {
+        "profile": {
+          "version": "frozen_visual_mapped_current_v3",
+          "torch_load_mmap": true,
+          "lifetime": "current_episode_or_current_B2_visits_only",
+          "learned_state_cache": false
+        },
+        "identity": "r05_B_layout10_train_28817026_phase_near",
+        "tensor_load_s": 0.00019910799892386422,
+        "file_bytes": 448241463,
+        "loaded_storage_bytes": 448238448,
+        "extra_clone_bytes": 0,
+        "scope": "Mapped storage extent, NOT resident/private allocated RAM; pages fault during consumption"
+      },
+      "episode_index": 72,
+      "episode_visit": 8
+    }
+  ],
+  "episodes_per_epoch": 72,
+  "optimizer_updates_per_epoch": 36,
+  "loss": 0.0013035004958510399,
+  "gradient_norm": 0.09331676363945007,
+  "anchors_seen": 11448,
+  "target_ticks": 132904,
+  "visual_frames": 694,
+  "deck_sha256": "d202a5acf844f31dee1bce0a94456008c27715e681d19e04e7d3f4347b2201cf",
+  "seconds": 0.3090015109992237,
+  "utc": 1796289593.7279162,
+  "frozen_input_wait_s": 0.0012557040026877075,
+  "update_host_s": 0.3013111519976519,
+  "process_io": {
+    "minor_faults": 14169,
+    "major_faults": 0,
+    "read_bytes": 0,
+    "rchar": 357810,
+    "syscr": 46
+  }
+}
