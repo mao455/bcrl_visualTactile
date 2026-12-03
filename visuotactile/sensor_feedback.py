@@ -37,6 +37,8 @@ def profile(cache_root):
         fusion='add to current learned feedback before recurrent memory and query',
         allowed_inputs=['image','depth_valid','proprio','actuator_target_rad','episode_id','step_id'],
         uses_expert=False, uses_truth=False)
+    if registration.get('estimator_extension') is not None:
+        result['estimator_extension']=copy.deepcopy(registration['estimator_extension'])
     validate(result)
     return result
 
@@ -56,6 +58,9 @@ def validate(value):
             raise ValueError('Sensor estimator code changed: '+name)
     for path,digest in value.get('asset_sha256',{}).items():
         if sha256(path)!=digest:raise ValueError('Sensor CAD/FK asset changed: '+path)
+    if value.get('estimator_extension') is not None:
+        from .sensor_reinitialization import validate_extension
+        validate_extension(value['estimator_extension'])
     return copy.deepcopy(value)
 
 
@@ -133,11 +138,18 @@ class OnlineGeometry:
         start=time.perf_counter();tick=int(step_id);episode=int(episode_id)
         if self.episode!=episode:
             if tick!=0:raise ValueError('Geometry history must start at episode tick0')
-            self.bridge=ActorBridge(self.calibration);self.tracker=RGBDTracker(self.calibration)
+            factory=RGBDTracker
+            if self.config.get('estimator_extension') is not None:
+                from .sensor_reinitialization import ReinitializingTracker
+                factory=ReinitializingTracker
+            self.bridge=ActorBridge(self.calibration);self.tracker=getattr(self,'tracker_factory',factory)(self.calibration)
             self.episode=episode;self.next_tick=0;self.records=[]
         if tick!=self.next_tick:raise ValueError('Skipped or duplicate geometry observation')
         b=self.bridge;g=b.robot_geometry(proprio)
         obj,hole,quality=self.tracker.update(image,depth_valid,b.camera_poses(g),g,tick)
+        attempts=getattr(self.tracker,'reinitializations',[])
+        if attempts and attempts[-1]['tick']==tick:
+            quality['reinitialization_attempt']=copy.deepcopy(attempts[-1])
         b.advance(obj,hole,tick);goal=b.goal(hole)
         actor=b.build(proprio,actuator_target_rad,obj,goal,g)
         condition=np.r_[actor[87:137],float(quality['lost']),min(quality['stale_ticks'],60)/60.].astype(np.float32)

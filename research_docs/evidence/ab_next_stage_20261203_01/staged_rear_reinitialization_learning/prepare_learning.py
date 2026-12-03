@@ -12,7 +12,9 @@ from visuotactile.frozen_visual_io import mapped_profile
 
 def prepare():
  assert read(ROOT/'local_feedback_r04_audit_v1/summary.json')['complete']
- assert read(ROOT/'rear_reinitialize_gate_r04_attempt01/result.json')['passed']
+ assert read(ROOT/'rear_reinitialize_r04_audit_v1/summary.json')['complete']
+ assert read(ROOT/'reinitialized_local_r04_learning_decision.json')['proceed'] is True
+ assert read(ROOT/'rear_reinitialize_gate_r04_attempt02/result.json')['passed']
  assert read(ROOT/'frozen_history_gpu_window01/result.json')['passed']
  assert read(ROOT/'frozen_history_production_installation.json')['installed']
  assert read(ROOT/'correction_round04_attempt01/audit_v1/summary.json')['admitted_corrections']>0

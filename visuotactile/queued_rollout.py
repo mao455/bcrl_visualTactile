@@ -244,6 +244,11 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 reuse_receipt=configure(controller,saved,plan['sensor_geometry_reuse'])
                 atomic_json(output/'sensor_geometry_reuse.json',reuse_receipt)
                 metadata['sensor_geometry_reuse']=reuse_receipt
+            if plan.get('rear_sensor_reinitialization') is not None:
+                from .rear_sensor_runtime import install_controller as install_rear_sensor_runtime
+                rear_receipt=install_rear_sensor_runtime(controller,saved,plan['rear_sensor_reinitialization'])
+                atomic_json(output/'rear_sensor_reinitialization.json',rear_receipt)
+                metadata['rear_sensor_reinitialization']=rear_receipt
             render=RenderLanes(env)
         if capture or diagnostic:
             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)

@@ -1359,6 +1359,8 @@ def residual_train(root, *, smoke=False, probe=False):
     if smoke and probe:raise ValueError('Choose residual smoke or throughput probe, not both')
     setup_began=time.time()
     s,v,data,records,model,configuration,lease=residual_setup(root,smoke=smoke)
+    from .frozen_local_history import configure as configure_frozen_history
+    frozen_history_reuse=configure_frozen_history(v.get('frozen_local_history_reuse'),model,configuration)
     from .fresh_recovery import fresh_recovery_plan,fresh_recovery_exposure
     fresh_weighting,fresh_masks,fresh_population=fresh_recovery_plan(data,v,records)
     if (configuration.get('fresh_recovery_weighting')!=fresh_weighting
@@ -1583,7 +1585,7 @@ def residual_train(root, *, smoke=False, probe=False):
                 with lease.block():
                     model.train();inputs=residual_batch(selected,start,end,device)
                     supervised=residual_supervision_mask(selected,start,end,device)&inputs['valid']
-                    if getattr(model,'history_contract',None) and supervised.any() and (window is None or history_dirty):
+                    if not frozen_history_reuse and getattr(model,'history_contract',None) and supervised.any() and (window is None or history_dirty):
                         state=residual_prefix_state(model,prefix_inputs)
                         history_dirty=False
                     raw,state=model(inputs,state)

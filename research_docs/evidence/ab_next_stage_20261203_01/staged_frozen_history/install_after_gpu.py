@@ -7,13 +7,15 @@ from visuotactile.training_resources import atomic_json
 
 def main():
  stage=ROOT/'staging/frozen_history';bindings=read(stage/'source_bindings.json')
- for gate in ['frozen_history_gpu_window01','rear_reinitialize_gate_r04_attempt01']:
+ for gate in ['frozen_history_gpu_window01','rear_reinitialize_gate_r04_attempt02']:
   assert read(ROOT/gate/'result.json')['passed'] and read(ROOT/gate/'project_exit.json')['children_reaped']
  for p in Path('/proc').iterdir():
   if not p.name.isdigit():continue
   try:argv=[x.decode() for x in (p/'cmdline').read_bytes().split(b'\0') if x]
   except (FileNotFoundError,ProcessLookupError,PermissionError):continue
   if '-m' in argv and argv[argv.index('-m')+1:argv.index('-m')+2]==['tools.tight_project'] and 'ab_next_stage_20261203' in ' '.join(argv):raise RuntimeError('Scientific owner still active: '+p.name)
+ gpu_registration=read(ROOT/'frozen_history_gpu_window01/registration.json')
+ for path,digest in gpu_registration['staged_history_sources_sha256'].items():assert sha256(path)==digest,path
  for path,digest in bindings['original'].items():assert sha256(PROJECT/path)==digest,path
  for path,digest in bindings['staged'].items():assert sha256(stage/path)==digest;compile((stage/path).read_text(),path,'exec')
  helper=ROOT/'staging/rear_reinit_learning/ab_reinitialized_local.py';compile(helper.read_text(),str(helper),'exec');assert not (PROJECT/'tools/ab_reinitialized_local.py').exists()

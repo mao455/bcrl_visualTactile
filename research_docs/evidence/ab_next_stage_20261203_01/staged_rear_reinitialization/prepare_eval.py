@@ -6,7 +6,7 @@ from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
 
 def main():
- gate=ROOT/'rear_reinitialize_gate_r04_attempt01';result=read(gate/'result.json')
+ gate=ROOT/'rear_reinitialize_gate_r04_attempt02';result=read(gate/'result.json')
  assert result['passed'] and read(gate/'project_exit.json')['children_reaped']
  assert read(ROOT/'local_feedback_r04_audit_v1/summary.json')['complete']
  from visuotactile.rear_sensor_runtime import VERSION
