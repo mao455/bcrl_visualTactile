@@ -1,0 +1,421 @@
+{
+  "identity": "fresh_development_291204001",
+  "family": "ab_fresh_development_291204001",
+  "split": "development",
+  "seed": 291204001,
+  "event_seed": 291304001,
+  "cohort": "fresh",
+  "collision_gate": "live_collision_mesh_bounds_v1",
+  "narrow_reset": {
+    "fixed_start_pose": [
+      -0.12573947687979972,
+      0.025796687565869933,
+      0.6296120215302514,
+      0.12262659694399083,
+      0.8961112314218846,
+      -0.37634569793442435,
+      0.20077700145655852
+    ],
+    "table_reset_z": 0.3808434691734235,
+    "table_reset_z_range": 0.0,
+    "reset_dof_pos_random_interval_arm": 0.0075,
+    "reset_dof_pos_random_interval_fingers": 0.0075,
+    "reset_dof_vel_random_interval": 0.03,
+    "hole_x_range": [
+      0.04143496977288118,
+      0.04143496977288118
+    ],
+    "hole_y_range": [
+      -0.03812702914584384,
+      -0.03812702914584384
+    ]
+  },
+  "layout": {
+    "version": "peg_spacing_reset_v1",
+    "distance_m": 0.1,
+    "translation_xy_m": [
+      -0.0934007258567067,
+      0.035725402859034645
+    ],
+    "hole_unchanged": true
+  },
+  "reset_admission": {
+    "unshifted_object_xy_m": [
+      -0.032338751023093026,
+      -0.009928715293164714
+    ],
+    "object_xy_m": [
+      -0.12573947687979972,
+      0.025796687565869933
+    ],
+    "hole_xy_m": [
+      0.04143496977288118,
+      -0.03812702914584384
+    ],
+    "displacement_xy_m": [
+      -0.0934007258567067,
+      0.035725402859034645
+    ],
+    "tolerance_m": 1e-05
+  },
+  "software_complete": true,
+  "legal": true,
+  "success": false,
+  "reasons": {
+    "fall": false,
+    "max_successes": false,
+    "hand_far": false,
+    "dropped": false,
+    "timeout": true
+  },
+  "steps": 601,
+  "native_lift": true,
+  "native_subgoals": 0,
+  "native_alignment": false,
+  "checkpoint_sha256": "6962e2b034f24830540a6903483bb6b1dab00e57ec30c031b8546b08be122f12",
+  "complete_student_policy": {
+    "version": "complete_student_policy_v1",
+    "controller": "ResidualController",
+    "frontend": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/tight_long_20261117_01/round05/learning/A/training/best.pt",
+    "frontend_sha256": "244ebfd5ad6a6081ed89a99d4b51c3844e476c30d0cc04eacf75c9aed5a9888e",
+    "backend": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/local_feedback_r04_A_e60_attempt01/A/backend/A/training/comparison_epoch_60.pt",
+    "backend_sha256": "6962e2b034f24830540a6903483bb6b1dab00e57ec30c031b8546b08be122f12",
+    "residual_version": "target_residual_transformer60_v1",
+    "supervision": "q_reached",
+    "supervision_inference": null,
+    "modality": "G00",
+    "output": "absolute_joint_position_target_rad",
+    "composition": "bounded nominal plus Transformer correction; actual issued/applied feedback",
+    "execution_adapter": {
+      "version": "expert_reachable_postprocessed_v1",
+      "input_space": "postprocessed_absolute_joint_target_rad",
+      "reference": "actual_pre_action_actuator_target_rad",
+      "control_dt": 0.016666666666666666,
+      "dof_speed_scale": 1.5,
+      "arm_moving_average": 0.1,
+      "hand_moving_average": 0.1,
+      "arm_progress": 0.5,
+      "hand_progress": 1.0,
+      "hand_target_cap_rad_s": 2.0,
+      "roundoff_tolerance_rad": 1e-06,
+      "delay": "already_resolved_in_supervision_no_second_queue"
+    },
+    "zero_correction_is_valid": true
+  },
+  "simulation_step_hz": 60,
+  "physics_hz": 120,
+  "plan_hz": 10.0,
+  "residual_hz": 60,
+  "planning_stride": 6,
+  "planning_calls": 101,
+  "backend_calls": 601,
+  "action_control_mode": "absolute_joint_position_target_rad",
+  "action_exhausted": false,
+  "ever_complete_success": false,
+  "first_success_tick": null,
+  "termination_tick": 601,
+  "duration_sim_s": 10.016666666666667,
+  "post_success_actions": 0,
+  "tick_index": "1-based completed control transitions",
+  "batch_execution": {
+    "version": "independent_lane_queue_v1",
+    "lanes": 2,
+    "vision_microbatch": 2,
+    "physics_seed": 291203000,
+    "event_seed": 291303000,
+    "native_rng": "Persistent batch event stream; native indexed reset without reseeding other lanes; no hidden-state parity claim",
+    "gpu_pipeline": "gpu_observation_history_control_v1",
+    "lane": 0,
+    "queue_ordinal": 9,
+    "global_start_tick": 1837
+  },
+  "actuator_target_max_error": 0.0,
+  "submitted_target_max_error": 0.0,
+  "tracking_rmse_rad": 0.08143792301416397,
+  "residual_version": "target_residual_transformer60_v1",
+  "residual_ticks": 601,
+  "contact_gate_ticks": 260,
+  "contact": {
+    "object_contact": true,
+    "max_fingers": 4,
+    "two_finger_continuous_s": 3.275,
+    "stable_grasp_diagnostic": true,
+    "object_contact_threshold_N": 0.1,
+    "stable_window_s": 0.2,
+    "scope": "filtered normal forces; not native success"
+  },
+  "residual_diagnostics": {
+    "all_ticks": {
+      "ticks": 601,
+      "arm": {
+        "applied_rms_rad": 0.058594729751348495,
+        "proposed_rms_rad": 0.058876510709524155,
+        "applied_max_abs_rad": 0.2548453211784363
+      },
+      "hand": {
+        "applied_rms_rad": 0.15280801057815552,
+        "proposed_rms_rad": 0.16242490708827972,
+        "applied_max_abs_rad": 1.0677626132965088
+      }
+    },
+    "observed_contact": {
+      "ticks": 260,
+      "arm": {
+        "applied_rms_rad": 0.007127783726900816,
+        "proposed_rms_rad": 0.008631550706923008,
+        "applied_max_abs_rad": 0.03305315971374512
+      },
+      "hand": {
+        "applied_rms_rad": 0.15710791945457458,
+        "proposed_rms_rad": 0.17010802030563354,
+        "applied_max_abs_rad": 0.8214696049690247
+      }
+    },
+    "observed_noncontact": {
+      "ticks": 340,
+      "arm": {
+        "applied_rms_rad": 0.0776510238647461,
+        "proposed_rms_rad": 0.07791093736886978,
+        "applied_max_abs_rad": 0.2548453211784363
+      },
+      "hand": {
+        "applied_rms_rad": 0.1496637761592865,
+        "proposed_rms_rad": 0.15653014183044434,
+        "applied_max_abs_rad": 1.0677626132965088
+      }
+    },
+    "unknown_contact_ticks": 1,
+    "joint_limit_clip": {
+      "joint_components": 4893,
+      "ticks": 601,
+      "joint_component_fraction": 0.28073899822135523
+    },
+    "tanh_saturation": {
+      "applicable": false,
+      "reason": "Versioned proposal is linear or has a true linear tail; legacy amplitude ratio does not measure saturation"
+    },
+    "observed_contact_loss_regain": {
+      "completed": [
+        {
+          "loss_tick": 72,
+          "regain_tick": 73,
+          "noncontact_ticks": 1,
+          "noncontact_seconds": 0.016666666666666666,
+          "correction_active_ticks": 1
+        },
+        {
+          "loss_tick": 315,
+          "regain_tick": 317,
+          "noncontact_ticks": 2,
+          "noncontact_seconds": 0.03333333333333333,
+          "correction_active_ticks": 2
+        }
+      ],
+      "completed_count": 2,
+      "interrupted_by_invalid_observation": [],
+      "open_loss_tick": 318,
+      "open_noncontact_ticks": 283,
+      "tick_index": "zero-based pre-action observation tick",
+      "force_threshold_N": 0.1,
+      "definition": "Any finger observed normal resultant >0.1N, valid current observation; gaps require uninterrupted valid observations",
+      "interpretation": "Recontact is a sensor event, not successful recovery; no recovery supervision or causal capability is established"
+    },
+    "legacy_normalized_amplitude": {
+      "threshold": 0.95,
+      "joint_components": 305,
+      "ticks": 157,
+      "maximum_fraction": 1.5466270446777344,
+      "definition": "abs(proposed_delta_normalized)/historical_scales; not a derivative or model bound"
+    },
+    "output_contract": {
+      "version": "reachable_nominal_centered_linear_v1",
+      "span_gain": 1.0
+    }
+  },
+  "expert_shadow_computed": false,
+  "expert_shadow_placeholder_zero": true,
+  "cadence_timing": {
+    "version": "synchronized_cadence_wall_v1",
+    "summaries": {
+      "all": {
+        "ticks": 601,
+        "controller_s": {
+          "p50": 0.12745012500090525,
+          "p95": 0.2132576110016089,
+          "maximum": 0.6083470250014216,
+          "total": 83.09529534477042
+        },
+        "dino_s": {
+          "p50": 0.01610826099931728,
+          "p95": 0.039633002001210116,
+          "maximum": 0.040617471997393295,
+          "total": 11.83995118176972
+        },
+        "observation_to_next_observation_s": {
+          "p50": 0.18446785600099247,
+          "p95": 0.28012755600502715,
+          "maximum": 0.7256440990022384,
+          "total": 119.52925083319133
+        }
+      },
+      "warm": {
+        "ticks": 589,
+        "controller_s": {
+          "p50": 0.1274395959917456,
+          "p95": 0.2129573958052788,
+          "maximum": 0.602252322001732,
+          "total": 80.97328683978412
+        },
+        "dino_s": {
+          "p50": 0.0160963759990409,
+          "p95": 0.03965563520032447,
+          "maximum": 0.040617471997393295,
+          "total": 11.606927382788854
+        },
+        "observation_to_next_observation_s": {
+          "p50": 0.18417621200205758,
+          "p95": 0.27921233880333607,
+          "maximum": 0.7256440990022384,
+          "total": 116.71290952520212
+        }
+      },
+      "warm_planning": {
+        "ticks": 99,
+        "controller_s": {
+          "p50": 0.20384243200533092,
+          "p95": 0.24265705549332778,
+          "maximum": 0.2735123620077502,
+          "total": 19.81593867702759
+        },
+        "dino_s": {
+          "p50": 0.02162911099730991,
+          "p95": 0.040018684696406126,
+          "maximum": 0.040617471997393295,
+          "total": 2.320496483866009
+        },
+        "observation_to_next_observation_s": {
+          "p50": 0.2625495459942613,
+          "p95": 0.3054463110078358,
+          "maximum": 0.34463011799380183,
+          "total": 26.138246345886728
+        }
+      },
+      "warm_feedback": {
+        "ticks": 490,
+        "controller_s": {
+          "p50": 0.11599919599393615,
+          "p95": 0.21031923959744744,
+          "maximum": 0.602252322001732,
+          "total": 61.157348162756534
+        },
+        "dino_s": {
+          "p50": 0.015636408999853302,
+          "p95": 0.03954758439867873,
+          "maximum": 0.040600088992505334,
+          "total": 9.286430898922845
+        },
+        "observation_to_next_observation_s": {
+          "p50": 0.17544826699304394,
+          "p95": 0.2699133694550255,
+          "maximum": 0.7256440990022384,
+          "total": 90.5746631793154
+        }
+      }
+    },
+    "warmup_ticks": 12,
+    "synchronization": "CUDA synchronize before/after complete controller and shared DINO; after physics/render",
+    "controller_scope": "Current RGB-D through shared DINO, per-role histories/DDIM/backend, to ready action; full active batch wall time attributed to each lane, never sum lanes",
+    "loop_scope": "Observation availability through controller and native physics/render to next observation; includes current resource wait; excludes record serialization and episode initialization/finalization",
+    "caveat": "Synchronous simulation throughput; no asynchronous sensor exposure or real hardware deadline claim; synchronization overhead included"
+  },
+  "native_inference": {
+    "summary": {
+      "backend_input_forward_compose": {
+        "wall_s": {
+          "count": 601,
+          "mean": 0.08283841888818924,
+          "p05": 0.04496259000734426,
+          "p50": 0.07681422900350299,
+          "p95": 0.12677178999001626,
+          "max": 0.5106377729971427
+        },
+        "cuda_stream_s": {
+          "count": 601,
+          "mean": 0.07522112636597898,
+          "p05": 0.04424025726318359,
+          "p50": 0.06904105377197266,
+          "p95": 0.126753662109375,
+          "max": 0.49099676513671875
+        }
+      },
+      "ddim_plan": {
+        "wall_s": {
+          "count": 101,
+          "mean": 0.06977602070278724,
+          "p05": 0.061959257000125945,
+          "p50": 0.06955953300348483,
+          "p95": 0.07653038299758919,
+          "max": 0.12424784600443672
+        },
+        "cuda_stream_s": {
+          "count": 101,
+          "mean": 0.09227072710093885,
+          "p05": 0.08150323486328125,
+          "p50": 0.09310851287841797,
+          "p95": 0.09659903717041016,
+          "max": 0.15956069946289062
+        }
+      },
+      "gpu_batched_observation_history": {
+        "wall_s": {
+          "count": 601,
+          "mean": 0.0015960434511165986,
+          "p05": 0.0014026930002728477,
+          "p50": 0.0015116739959921688,
+          "p95": 0.0018051689985441044,
+          "max": 0.007385327000520192
+        },
+        "cuda_stream_s": {
+          "count": 601,
+          "mean": 0.0015959854116058985,
+          "p05": 0.0014057279825210572,
+          "p50": 0.0015073280334472656,
+          "p95": 0.0018645119667053222,
+          "max": 0.007365632057189942
+        }
+      },
+      "sensor_geometry": {
+        "wall_s": {
+          "count": 601,
+          "mean": 0.03156600983387937,
+          "p05": 0.020020808995468542,
+          "p50": 0.027358571998775005,
+          "p95": 0.045296415002667345,
+          "max": 0.41695030899427366
+        },
+        "cuda_stream_s": {
+          "count": 601,
+          "mean": 0.03208326509193255,
+          "p05": 0.020139007568359374,
+          "p50": 0.028265472412109374,
+          "p95": 0.045766529083251954,
+          "max": 0.41885491943359376
+        }
+      }
+    },
+    "pending_cuda_events": 0,
+    "timing_scope": "Observed call wall times and asynchronous current-CUDA-stream elapsed intervals; no added synchronize/wait; stream intervals include CPU submission gaps, not pure kernel time",
+    "wall_scope": "Native planning includes observation, DINO/depth, history, DDIM and required CPU return; native history-only calls may return before queued CUDA work completes",
+    "excludes": "resource waits, environment stepping/rendering, result serialization",
+    "batch_observed_counts": {
+      "history_updates": 601,
+      "robot_observations": 601,
+      "plans": 101,
+      "backend_updates": 601
+    }
+  },
+  "wall_profile": {
+    "through_result_s": 123.72308615800284,
+    "scope": "Overlapping lane lifetime, including final drain and validation; use wave wall for throughput"
+  }
+}

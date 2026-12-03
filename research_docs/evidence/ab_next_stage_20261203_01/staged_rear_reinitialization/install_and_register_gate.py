@@ -43,7 +43,7 @@ def main():
  history_out=ROOT/'frozen_history_gpu_window01';history_out.mkdir(exist_ok=False)
  history_session=read(ROOT/'session.json');history_session.update(resource_root=str(history_out),owned_worker_roots=[str(history_out)]);atomic_json(history_out/'session.json',history_session)
  history_script=ROOT/'staging/frozen_history/check_window.py'
- atomic_json(history_out/'registration.json',dict(utc=time.time(),source_sha256=source,gate_script=str(history_script),gate_script_sha256=sha256(history_script),actual_four_training_sources=True,formal_training_updates=0,new_physics=0))
+ atomic_json(history_out/'registration.json',dict(utc=time.time(),source_sha256=source,gate_script=str(history_script),gate_script_sha256=sha256(history_script),staged_history_sources_sha256={str(ROOT/'staging/frozen_history'/p):d for p,d in read(ROOT/'staging/frozen_history/source_bindings.json')['staged'].items()},actual_four_training_sources=True,formal_training_updates=0,new_physics=0))
  history_job=PROJECT/'configs/experiments/ab_next_stage_20261203/frozen_history_gpu_window01.json';atomic_json(history_job,dict(version='tight_project_job_v1',operation='prepare',resource_root=str(history_out),stages=[dict(entry='ab_frozen_history_gate',args=['--output',str(history_out)])]))
  print(str(job));print(str(history_job))
 if __name__=='__main__':main()

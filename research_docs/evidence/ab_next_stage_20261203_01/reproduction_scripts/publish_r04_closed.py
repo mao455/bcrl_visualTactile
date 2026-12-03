@@ -44,7 +44,7 @@ for p in (ROOT/'sensor_geometry_reinitialize_r04_v1').glob('*.json'):copy(p)
 for name in ['audit_local_feedback_r04_training.py','audit_local_feedback_r04_complete.py','prepare_local_feedback_r04_eval.py','advance_local_feedback_r04_eval.py','audit_local_feedback_r04_eval.py','audit_r04_online_geometry.py','audit_local_feedback_r04_fit.py','advance_r04_fit_cpu.py','advance_r04_completed_audits.py','audit_r04_common_nominal.py','prepare_reinitialize_r04_cache.py','audit_reinitialize_r04_cache.py','publish_r04_closed.py']:
  copy(ROOT/'staging'/name,out/'reproduction_scripts'/name)
 for name in ['r04_learning_v3.log','local_feedback_r04_evaluation.log','r04_fit_cpu.log','r04_completed_audits.log','r04_common_nominal.log','reinitialize_r04_cache.log','reinitialize_r04_accuracy.log']:copy(ROOT/'staging'/name,out/'reproduction_logs'/name)
-for folder,destination in [('final_evaluation','staged_final_contract'),('rear_reinit','staged_rear_reinitialization')]:
+for folder,destination in [('final_evaluation','staged_final_contract'),('rear_reinit','staged_rear_reinitialization'),('rear_reinit_learning','staged_rear_reinitialization_learning'),('frozen_history','staged_frozen_history')]:
  for p in (ROOT/'staging'/folder).rglob('*'):
   if p.is_file() and p.suffix in ['.py','.json']:copy(p,out/destination/p.relative_to(ROOT/'staging'/folder))
 summary='## 2026-12-04 R04局部反馈110池学习与两组开发闭合\n\n'
