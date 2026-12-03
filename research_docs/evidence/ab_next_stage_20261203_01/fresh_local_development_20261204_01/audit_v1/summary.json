@@ -1,0 +1,458 @@
+{
+  "complete": true,
+  "utc": 1796325555.2484605,
+  "summaries": [
+    {
+      "key": "A_parent",
+      "role": "A",
+      "variant": "parent",
+      "H": 24,
+      "K": 6,
+      "opportunities": 8,
+      "worker_attempts": 1,
+      "legal_complete": 7,
+      "technical_unknown": 0,
+      "illegal": 1,
+      "confirmed_success": 0,
+      "successes": [],
+      "stages": {
+        "held12": 5,
+        "held_near_hole60": 4,
+        "first_native15mm_gate": 0,
+        "native_cumulative10_first_subgoal": 0
+      },
+      "failures": {
+        "before_stable_grasp": 2,
+        "held_before_near60": 1,
+        "illegal_initialization": 1,
+        "near60_before_15mm": 4
+      }
+    },
+    {
+      "key": "A_local",
+      "role": "A",
+      "variant": "local",
+      "H": 24,
+      "K": 6,
+      "opportunities": 8,
+      "worker_attempts": 1,
+      "legal_complete": 7,
+      "technical_unknown": 0,
+      "illegal": 1,
+      "confirmed_success": 0,
+      "successes": [],
+      "stages": {
+        "held12": 6,
+        "held_near_hole60": 5,
+        "first_native15mm_gate": 0,
+        "native_cumulative10_first_subgoal": 0
+      },
+      "failures": {
+        "before_stable_grasp": 1,
+        "held_before_near60": 1,
+        "illegal_initialization": 1,
+        "near60_before_15mm": 5
+      }
+    },
+    {
+      "key": "B_parent",
+      "role": "B",
+      "variant": "parent",
+      "H": 12,
+      "K": 3,
+      "opportunities": 8,
+      "worker_attempts": 1,
+      "legal_complete": 7,
+      "technical_unknown": 0,
+      "illegal": 1,
+      "confirmed_success": 0,
+      "successes": [],
+      "stages": {
+        "held12": 5,
+        "held_near_hole60": 5,
+        "first_native15mm_gate": 3,
+        "native_cumulative10_first_subgoal": 2
+      },
+      "failures": {
+        "15mm_before_first_subgoal": 1,
+        "after_first_subgoal": 2,
+        "before_stable_grasp": 2,
+        "illegal_initialization": 1,
+        "near60_before_15mm": 2
+      }
+    },
+    {
+      "key": "B_local",
+      "role": "B",
+      "variant": "local",
+      "H": 12,
+      "K": 3,
+      "opportunities": 8,
+      "worker_attempts": 1,
+      "legal_complete": 7,
+      "technical_unknown": 0,
+      "illegal": 1,
+      "confirmed_success": 0,
+      "successes": [],
+      "stages": {
+        "held12": 6,
+        "held_near_hole60": 6,
+        "first_native15mm_gate": 3,
+        "native_cumulative10_first_subgoal": 0
+      },
+      "failures": {
+        "15mm_before_first_subgoal": 3,
+        "before_stable_grasp": 1,
+        "illegal_initialization": 1,
+        "near60_before_15mm": 3
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "role": "A",
+      "paired_local_minus_parent": {
+        "n": 7,
+        "paired_difference_pp": 0.0,
+        "paired_bootstrap95_pp": [
+          0.0,
+          0.0
+        ],
+        "conservative_paired95_pp": [
+          -46.52755999733036,
+          46.52755999733036
+        ],
+        "wins": 0,
+        "losses": 0,
+        "both_success": 0,
+        "both_failure": 7,
+        "method": "family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown"
+      }
+    },
+    {
+      "role": "B",
+      "paired_local_minus_parent": {
+        "n": 7,
+        "paired_difference_pp": 0.0,
+        "paired_bootstrap95_pp": [
+          0.0,
+          0.0
+        ],
+        "conservative_paired95_pp": [
+          -46.52755999733036,
+          46.52755999733036
+        ],
+        "wins": 0,
+        "losses": 0,
+        "both_success": 0,
+        "both_failure": 7,
+        "method": "family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown"
+      }
+    }
+  ],
+  "timing": [
+    {
+      "key": "A_parent",
+      "phase": "all",
+      "unique_batch_steps": 2354,
+      "controller_s": {
+        "n": 2354,
+        "p50": 0.04057608950097347,
+        "p95": 0.1596726612508064,
+        "maximum": 0.24135713899886468
+      },
+      "dino_s": {
+        "n": 2354,
+        "p50": 0.014125126999715576,
+        "p95": 0.03976765794686798,
+        "maximum": 0.051981110002088826
+      },
+      "observation_to_next_observation_s": {
+        "n": 2354,
+        "p50": 0.1074665605010523,
+        "p95": 0.24028947230108313,
+        "maximum": 0.3141281729986076
+      }
+    },
+    {
+      "key": "A_parent",
+      "phase": "planning",
+      "unique_batch_steps": 590,
+      "controller_s": {
+        "n": 590,
+        "p50": 0.14063196899587638,
+        "p95": 0.21588846955091864,
+        "maximum": 0.24135713899886468
+      },
+      "dino_s": {
+        "n": 590,
+        "p50": 0.015034630996524356,
+        "p95": 0.04002854309728718,
+        "maximum": 0.05178077799791936
+      },
+      "observation_to_next_observation_s": {
+        "n": 590,
+        "p50": 0.20748724450095324,
+        "p95": 0.28625510379788466,
+        "maximum": 0.3141281729986076
+      }
+    },
+    {
+      "key": "A_parent",
+      "phase": "ordinary",
+      "unique_batch_steps": 1764,
+      "controller_s": {
+        "n": 1764,
+        "p50": 0.035893752501579,
+        "p95": 0.115258966550391,
+        "maximum": 0.14928097400115803
+      },
+      "dino_s": {
+        "n": 1764,
+        "p50": 0.014009723996423418,
+        "p95": 0.039665071449417146,
+        "maximum": 0.051981110002088826
+      },
+      "observation_to_next_observation_s": {
+        "n": 1764,
+        "p50": 0.09761683399847243,
+        "p95": 0.17372365529590747,
+        "maximum": 0.20636728600220522
+      }
+    },
+    {
+      "key": "A_local",
+      "phase": "all",
+      "unique_batch_steps": 2354,
+      "controller_s": {
+        "n": 2354,
+        "p50": 0.11022971350030275,
+        "p95": 0.23649562355276427,
+        "maximum": 0.31325574000220513
+      },
+      "dino_s": {
+        "n": 2354,
+        "p50": 0.016890830498596188,
+        "p95": 0.04335673219502495,
+        "maximum": 0.052293410000856966
+      },
+      "observation_to_next_observation_s": {
+        "n": 2354,
+        "p50": 0.1782214209997619,
+        "p95": 0.30935640120187596,
+        "maximum": 0.4321110419987235
+      }
+    },
+    {
+      "key": "A_local",
+      "phase": "planning",
+      "unique_batch_steps": 590,
+      "controller_s": {
+        "n": 590,
+        "p50": 0.19436505300109275,
+        "p95": 0.2640003265525593,
+        "maximum": 0.31325574000220513
+      },
+      "dino_s": {
+        "n": 590,
+        "p50": 0.01756191300228238,
+        "p95": 0.04315491849811223,
+        "maximum": 0.05165935500554042
+      },
+      "observation_to_next_observation_s": {
+        "n": 590,
+        "p50": 0.2632174034988566,
+        "p95": 0.351789765049034,
+        "maximum": 0.4321110419987235
+      }
+    },
+    {
+      "key": "A_local",
+      "phase": "ordinary",
+      "unique_batch_steps": 1764,
+      "controller_s": {
+        "n": 1764,
+        "p50": 0.0886780410000938,
+        "p95": 0.1496510199001932,
+        "maximum": 0.19094526299886638
+      },
+      "dino_s": {
+        "n": 1764,
+        "p50": 0.016653986000164878,
+        "p95": 0.04350635140071972,
+        "maximum": 0.052293410000856966
+      },
+      "observation_to_next_observation_s": {
+        "n": 1764,
+        "p50": 0.1602448980047484,
+        "p95": 0.23204587075342714,
+        "maximum": 0.3237641960004112
+      }
+    },
+    {
+      "key": "B_parent",
+      "phase": "all",
+      "unique_batch_steps": 2568,
+      "controller_s": {
+        "n": 2568,
+        "p50": 0.06322256450221175,
+        "p95": 0.18991824794793502,
+        "maximum": 0.24759563800034812
+      },
+      "dino_s": {
+        "n": 2568,
+        "p50": 0.013658658997883322,
+        "p95": 0.03974621024754015,
+        "maximum": 0.05236202900414355
+      },
+      "observation_to_next_observation_s": {
+        "n": 2568,
+        "p50": 0.13199144700047327,
+        "p95": 0.2667202167456708,
+        "maximum": 0.32027242399635725
+      }
+    },
+    {
+      "key": "B_parent",
+      "phase": "planning",
+      "unique_batch_steps": 1013,
+      "controller_s": {
+        "n": 1013,
+        "p50": 0.13957554300577613,
+        "p95": 0.21371824219822882,
+        "maximum": 0.24759563800034812
+      },
+      "dino_s": {
+        "n": 1013,
+        "p50": 0.01404543399985414,
+        "p95": 0.04098565960011911,
+        "maximum": 0.05236202900414355
+      },
+      "observation_to_next_observation_s": {
+        "n": 1013,
+        "p50": 0.20337864300381625,
+        "p95": 0.27886490240198325,
+        "maximum": 0.32027242399635725
+      }
+    },
+    {
+      "key": "B_parent",
+      "phase": "ordinary",
+      "unique_batch_steps": 1555,
+      "controller_s": {
+        "n": 1555,
+        "p50": 0.036033115997270215,
+        "p95": 0.1245955400969251,
+        "maximum": 0.1575581439974485
+      },
+      "dino_s": {
+        "n": 1555,
+        "p50": 0.0135329400000046,
+        "p95": 0.03540965310094176,
+        "maximum": 0.0512409739967552
+      },
+      "observation_to_next_observation_s": {
+        "n": 1555,
+        "p50": 0.0973600989964325,
+        "p95": 0.1840936392014555,
+        "maximum": 0.30983009000192396
+      }
+    },
+    {
+      "key": "B_local",
+      "phase": "all",
+      "unique_batch_steps": 2354,
+      "controller_s": {
+        "n": 2354,
+        "p50": 0.12161965949781006,
+        "p95": 0.23475888299908548,
+        "maximum": 0.2872719179940759
+      },
+      "dino_s": {
+        "n": 2354,
+        "p50": 0.01233212149963947,
+        "p95": 0.04003093060091487,
+        "maximum": 0.05262147600296885
+      },
+      "observation_to_next_observation_s": {
+        "n": 2354,
+        "p50": 0.18635252050080453,
+        "p95": 0.30646740450210924,
+        "maximum": 0.4287350910017267
+      }
+    },
+    {
+      "key": "B_local",
+      "phase": "planning",
+      "unique_batch_steps": 1178,
+      "controller_s": {
+        "n": 1178,
+        "p50": 0.14095859400185873,
+        "p95": 0.2564141838502109,
+        "maximum": 0.2872719179940759
+      },
+      "dino_s": {
+        "n": 1178,
+        "p50": 0.012339672499365406,
+        "p95": 0.039336857252419574,
+        "maximum": 0.05262147600296885
+      },
+      "observation_to_next_observation_s": {
+        "n": 1178,
+        "p50": 0.19383995849784696,
+        "p95": 0.3263675370479177,
+        "maximum": 0.4287350910017267
+      }
+    },
+    {
+      "key": "B_local",
+      "phase": "ordinary",
+      "unique_batch_steps": 1176,
+      "controller_s": {
+        "n": 1176,
+        "p50": 0.06443188300181646,
+        "p95": 0.1391493459996127,
+        "maximum": 0.19049049300519982
+      },
+      "dino_s": {
+        "n": 1176,
+        "p50": 0.012330337500316091,
+        "p95": 0.04049116025089461,
+        "maximum": 0.05248077499709325
+      },
+      "observation_to_next_observation_s": {
+        "n": 1176,
+        "p50": 0.11840900300012436,
+        "p95": 0.22030788274605584,
+        "maximum": 0.26426587799505796
+      }
+    }
+  ],
+  "initial_pairs": 16,
+  "initial_exact": 11,
+  "initial_within_1e5": 16,
+  "owner_union_s": 986.2892382144928,
+  "owner_intervals": [
+    [
+      1796324565.8892992,
+      1796324917.0271013
+    ],
+    [
+      1796324583.9011807,
+      1796325091.062323
+    ],
+    [
+      1796324918.9740791,
+      1796325352.1317947
+    ],
+    [
+      1796325093.0117822,
+      1796325552.1785374
+    ]
+  ],
+  "all_attempts_reaped": true,
+  "final_test_opened": false,
+  "scope": "Distinct newly registered8 development families; four frozen complete policies; do not pool repeated policy opportunities into independent families",
+  "comparison": "New92 data plus local adapter versus inherited complete parent, not single-factor causal contrast",
+  "timing_scope": "Unique synchronized batch steps; all active lanes tick>=12; nested timers not additive; includes waiting, not GPU hours"
+}
