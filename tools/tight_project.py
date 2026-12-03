@@ -16,6 +16,7 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "ab_correction_r04_aggregate": ("prepare", "tools.ab_correction_r04_learning", []),
     "ab_correction_r03_aggregate": ("prepare", "tools.ab_correction_r03_learning", []),
     "ab_local_feedback": ("train", "tools.ab_local_feedback", []),
     "ab_frozen_rear": ("train", "tools.ab_frozen_rear", []),
