@@ -1261,6 +1261,15 @@ def residual_setup(root, *, selected=False, smoke=False):
             new_parameters=('none; every trained geometry tensor inherited' if inherited_sensor else 'sensor_geometry.net only; final layer zero'),requires_training_before_deployment=True)
         configuration['architecture']=model.architecture()
         configuration['architecture']['sensor_geometry']=v['sensor_geometry']
+    if v.get('local_feedback_adapter') is not None:
+        from .local_feedback_adapter import install as install_local
+        model=install_local(model,v['local_feedback_adapter'])
+        configuration['local_feedback_adapter']=model.local_feedback_adapter_profile
+        configuration['sensor_geometry_initialization']['new_parameters']='Frozen zero feedback embedding; only local_feedback_adapter is trained'
+        configuration['architecture']=model.architecture()
+        configuration['local_adapter_initialization']=dict(
+            inherited_parameters_frozen=True,zero_geometry_embedding_frozen=True,
+            new_final_layer_zero=True,requires_training_before_deployment=True)
     if tick_window is not None:
         configuration['history']='current-weight full prefix only after optimizer update; unchanged-weight detached carry between32tick chunks'
     from .fresh_recovery import fresh_recovery_plan

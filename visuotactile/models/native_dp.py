@@ -644,6 +644,12 @@ class TargetResidual(nn.Module):
         query = torch.stack(queries, 1).reshape(batch*steps, 1, self.width)
         fused = self.transformer(query, tokens, memory_key_padding_mask=padding).reshape(batch, steps, self.width)
         raw = torch.where(valid[..., None], self.policy(fused), 0.)
+        if hasattr(self,'local_feedback_adapter'):
+            sensed=inputs['sensor_geometry']
+            normalized_geometry=((sensed-self.sensor_geometry.mean)/self.sensor_geometry.std).clamp(-10.,10.)
+            correction=self.local_feedback_adapter(sensed,normalized_geometry,normalized,
+                plan[...,0,:],raw)
+            raw=torch.where(valid[...,None],raw+correction,0.)
         return raw, next_state
 
     def compose_chain(self, base, raw, contact, limits, *, previous=None):
@@ -787,5 +793,14 @@ def load_residual(payload, device='cpu'):
         if payload.get('updates',0)<1 or audit.get('requires_training_before_deployment') is not True:
             raise ValueError('Sensor-conditioned backend requires new training and initialization receipt')
         model=install(model,configuration['sensor_geometry'])
+    if configuration.get('local_feedback_adapter') is not None:
+        from ..local_feedback_adapter import install as install_local
+        if (payload.get('updates',0)<1 or configuration.get('local_adapter_initialization',{}).get('requires_training_before_deployment') is not True):
+            raise ValueError('Local feedback adapter requires actual training and initialization receipt')
+        model=install_local(model,configuration['local_feedback_adapter'])
     model.load_state_dict(state)
+    if configuration.get('local_feedback_adapter') is not None:
+        final=model.sensor_geometry.net[-1]
+        if torch.count_nonzero(final.weight) or torch.count_nonzero(final.bias):
+            raise ValueError('Frozen zero geometry embedding changed')
     return model.eval()
