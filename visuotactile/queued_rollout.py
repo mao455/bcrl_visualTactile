@@ -234,6 +234,11 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 vision_microbatch=batch['vision_microbatch'],vision_tail_profile=plan['batch'].get('vision_tail_profile'),
                 measure_cadence=bool(plan.get('cadence_profile')),
                 **({'planning_stride':plan['planning_stride']} if 'planning_stride' in plan else {}))
+            if plan.get('denoiser_cuda_graph') is not None:
+                from .cuda_graph_denoiser import install_controller
+                graph_receipt=install_controller(controller,saved,plan['denoiser_cuda_graph'])
+                atomic_json(output/'denoiser_cuda_graph.json',graph_receipt)
+                metadata['denoiser_cuda_graph']=graph_receipt
             render=RenderLanes(env)
         if capture or diagnostic:
             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)

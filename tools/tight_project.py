@@ -16,6 +16,7 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "ab_cuda_graph_gate": ("prepare", "tools.ab_cuda_graph_gate", []),
     "ab_correction_aggregate": ("prepare", "tools.ab_correction_learning", []),
     "ab_correction_finalize": ("train", "tools.ab_correction_learning", []),
     "h12_check": ("train", "tools.ab_h12", ["check"]),
