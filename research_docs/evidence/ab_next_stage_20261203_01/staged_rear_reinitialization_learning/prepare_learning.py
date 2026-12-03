@@ -36,14 +36,15 @@ def prepare():
   eligible=int(((gate>0)&mask).sum())
   if eligible and (gate==0).any():eligibility.append((eligible,identity))
  assert eligibility,'No new suffix can exercise both positive-gradient and zero-gate CUDA checks'
- gate_identity=max(eligibility)[1]
+ gate_identity='r04_A_291204100'
+ assert gate_identity in {identity for count,identity in eligibility},'The actual formerlyzero-gate source must become supervised after reacquisition'
  ordered_ids=[gate_identity]+[i for i in actual_ids if i!=gate_identity]
  del records
  for role,h,k in [('A',24,6),('B',12,3)]:
   parent=Path(chosen[role]['backend']);saved=torch.load(parent,map_location='cpu',weights_only=False)
   assert sha256(parent)==chosen[role]['backend_sha256'] and saved['configuration'].get('sensor_geometry') is None
   front=Path(saved['configuration']['base_checkpoint']);front_sha=saved['configuration']['base_sha256'];assert sha256(front)==front_sha
-  root=ROOT/f'reinitialized_local_r04_{role}_e60_attempt01';root.mkdir(exist_ok=False)
+  root=ROOT/f'reinitialized_local_r04_{role}_e60_attempt03';root.mkdir(exist_ok=False)
   session=read(ROOT/'session.json');session.update(resource_root=str(root),owned_worker_roots=[str(root)],planning_hz=60/k)
   atomic_json(root/'session.json',session);(root/'metadata.json').symlink_to(source/'metadata.json')
   for r in 'AB':
@@ -60,7 +61,7 @@ def prepare():
    parent_selection='Earlier complete development A matchedH24 2/8 and B genuineH12 3/8; preserve their complete inherited policies',
    trained_estimator_extension=sensor['estimator_extension'],reuse_nominal_root=str(ROOT/f'local_feedback_r04_{role}_e60_attempt01'/role/'backend'/role),sensor=sensor,adapter=PROFILE,learning_rate=1e-4,data_sha256=sha256(source/role/'state_data/data.json'),
    actual_new_ids=ordered_ids,actual_gate_identity=gate_identity,
-   gate_identity_selection='Largest actual new suffix gate-positive supervised population, deterministic identity tie-break; gate check only, no data/optimizer/epoch changes',gate_eligible_candidates=eligibility,
+   gate_identity_selection='Actual R04 source with401 legal labels and original gate allzero, repaired108 positive labels; complete595frame GPU initial/update/serial-cache gate; population and formal budgets unchanged',gate_eligible_candidates=eligibility,
    evidence=str(ROOT/'correction_round04_attempt01/audit_v1/summary.json'),evidence_sha256=sha256(ROOT/'correction_round04_attempt01/audit_v1/summary.json'),
    rationale='R04 autonomous long-stale observations and same-source sensor reinitialization accuracy support matched-estimator learning; same110 data and original parent, only estimated geometry changes',
    selection='Fixed comparison_epoch_60.pt, no validation selection; both opened8-family development cohorts then evidence-led decision',
@@ -75,5 +76,5 @@ def prepare():
    dict(entry='backend_train',args=['--job','state','--root',str(root/role/'backend'/role),'--output',str(root/role/'backend'/role/'training')])]
   job=PROJECT/'configs/experiments/ab_next_stage_20261203'/f'{root.name}.json'
   atomic_json(job,dict(version='tight_project_job_v1',operation='train',resource_root=str(root),stages=stages));jobs.append(dict(role=role,root=str(root),job=str(job)))
- atomic_json(ROOT/'reinitialized_local_r04_jobs.json',jobs);print(json.dumps(jobs))
+ atomic_json(ROOT/'reinitialized_local_r04_jobs_attempt03.json',jobs);print(json.dumps(jobs))
 if __name__=='__main__':prepare()

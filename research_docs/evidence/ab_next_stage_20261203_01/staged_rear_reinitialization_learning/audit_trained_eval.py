@@ -87,7 +87,7 @@ def audit():
             assert len(selected)==8
             paired=[r for r in selected if r['software_complete'] and r['legal'] and r.get('reference_legal_complete')]
             cohorts.append(dict(role=role,cohort=cohort,opportunities=8,legal_complete=sum(r['software_complete'] and r['legal'] for r in selected),technical_unknown=sum(not r['software_complete'] for r in selected),illegal=sum(r['software_complete'] and not r['legal'] for r in selected),confirmed_success=sum(r['success'] and r['legal'] and r['software_complete'] for r in selected),stages={s:sum(bool(r.get(s,False)) for r in selected) for s in STAGES},paired=paired_interval([r['success'] for r in paired],[r['reference_success'] for r in paired])))
-    transition=read(ROOT/'reinitialized_local_r04_eval_transition.json');assert transition['finished_utc']
+    transition=read(ROOT/'reinitialized_local_r04_eval_transition03.json');assert transition['finished_utc']
     intervals=[(read(Path(a['root'])/'project_job_started.json')['utc'],read(Path(a['root'])/'project_exit.json')['utc']) for a in transition['attempts']];merged=[]
     for start,end in sorted(intervals):
         if merged and start<=merged[-1][1]:merged[-1][1]=max(end,merged[-1][1])

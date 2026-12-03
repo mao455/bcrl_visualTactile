@@ -4,7 +4,7 @@ from pathlib import Path
 from tools.ab_next_stage import ROOT,PROJECT,read
 from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
-tracking=ROOT/'reinitialized_local_r04_eval_transition.json';assert not tracking.exists()
+tracking=ROOT/'reinitialized_local_r04_eval_transition03.json';assert not tracking.exists()
 record=dict(pid=os.getpid(),started_utc=time.time(),learning_ready={},attempts=[],max_gpu_owners=2,
  maximum_attempts=3,startup_timeout_seconds=300,stagger_environment_constructors=True,final_test_opened=False)
 atomic_json(tracking,record);pending=[];running={};finished=set()
@@ -25,7 +25,7 @@ while len(finished)<2:
  if time.time()>read(ROOT/'session.json')['deadline']-3600:raise RuntimeError('Finite final-evaluation reserve reached')
  active_training=0
  for role in 'AB':
-  learning=ROOT/f'reinitialized_local_r04_{role}_e60_attempt01'
+  learning=ROOT/f'reinitialized_local_r04_{role}_e60_attempt03'
   if not (learning/'project_exit.json').exists():active_training+=1;continue
   if role in record['learning_ready']:continue
   assert read(learning/'project_exit.json')['children_reaped'] and read(learning/'project_complete.json')['stages']==5

@@ -7,7 +7,7 @@ from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
 
 def audit(role,final=False):
-    parent=ROOT/f'reinitialized_local_r04_{role}_e60_attempt01'
+    parent=ROOT/f'reinitialized_local_r04_{role}_e60_attempt03'
     root=parent/role/'backend'/role
     cfg=read(root/'configuration.json')['residual_pair']
     data=read(root/'state_data/data.json')

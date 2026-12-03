@@ -6,7 +6,7 @@ from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
 rows=[];intervals=[]
 for role in 'AB':
- root=ROOT/f'reinitialized_local_r04_{role}_e60_attempt01';reg=read(root/'registration.json');rear=root/role/'backend'/role
+ root=ROOT/f'reinitialized_local_r04_{role}_e60_attempt03';reg=read(root/'registration.json');rear=root/role/'backend'/role
  assert read(root/'project_exit.json')['children_reaped'] and read(root/'project_complete.json')['stages']==5
  a=read(ROOT/f'reinitialized_local_r04_{role}_final_audit.json');assert a['final'] and a['inherited_full_state_exact']
  checkpoint=rear/'training/comparison_epoch_60.pt';assert sha256(checkpoint)==a['checkpoint_sha256']

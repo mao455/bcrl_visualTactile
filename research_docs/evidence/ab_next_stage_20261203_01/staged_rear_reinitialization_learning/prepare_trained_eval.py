@@ -10,7 +10,7 @@ from visuotactile.training_resources import atomic_json
 
 def prepare(role):
  k=6 if role=='A' else 3;h=24 if role=='A' else 12
- learning=ROOT/f'reinitialized_local_r04_{role}_e60_attempt01'
+ learning=ROOT/f'reinitialized_local_r04_{role}_e60_attempt03'
  assert read(learning/'project_exit.json')['children_reaped'] and read(learning/'project_complete.json')['stages']==5
  front=learning/role/'training/best.pt';checkpoint=learning/role/'backend'/role/'training/comparison_epoch_60.pt'
  done=read(learning/role/'backend'/role/'training/finished.json')
