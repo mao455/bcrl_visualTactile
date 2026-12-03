@@ -1,11 +1,11 @@
-新增：真正H12完整学习与16自主开发闭合，A0/8、B3/8；一次B动作前启动失败与重试均保留。H12权重SHA/训练墙钟/逐例/时延见h12_*。传感几何候选仍在学习，不能称已改善。
+# A/B 下一阶段证据索引
 
-# A/B 下一阶段阶段性证据
+本目录是持续更新的阶段证据，研究窗口截至12月5日13:18。旧H24六组cadence开发48例、匹配后端开发16例、真正H12开发16例、传感反馈/等更新32例均已闭合。最新真实纠偏16训练机会闭合，6救回后缀1160标签；新完整A/B各前端60轮与后端60轮正在并行运行，独立终测未打开。
 
-48 个旧权重 cadence 开发机会均已合法完成；匹配后端各 8 轮/918 新更新完成。匹配后端16个合法完整开发机会：A-K6 2/8、B-K3 1/8，成功总数没有增加。H12代码与109项检查完成，训练和独立终测尚未完成，不能称性能提升。
+- `cadence_audit`、`matched_audit_v2`、`h12_audit_v2`、`sensor_audit`：各组自主逐例、失败阶段、初态和真实时延。
+- `h12_*`、`sensor_*`：实际训练、固定权重清单、完整开发、技术失败及回收。原始权重与图像不上传。
+- `correction_round01_recovery01/audit`：16机会真实交权、独立标签/原生命中验证及6准入后缀；救回不算自主成功。采集初态配对文件未生成，限制公开。
+- `correction_round01_recovery01/learning_data_attempt01`及`learning_cache_recovery01`：不可变数据身份、首次资源路径失败和独立恢复。78训练+6验证，固定原30归一化。
+- `correction_r01_A_e60_attempt01`、`correction_r01_B_e60_attempt01`：本次60+60学习预登记及启动配置，当前尚无完成声明。
 
-`cadence_audit/` 提供逐例成功、阶段、配对与真实时延；六个 cadence 目录包含逐回合结果、初态、布局、时间及原生指标输入。`matched_h24_e08*` 保留失败尝试、恢复后的缓存索引、配置、逐更新曲线、终态与进程回收回执。`local_model_manifest.json` 给出本地权重 SHA；权重、原始 HDF5、RGB-D 和视频留本机。
-
-复核：`.venv_isaacsim/bin/python -m tools.ab_next_report`；重新导出：`.venv_isaacsim/bin/python -m tools.ab_next_delivery`。不要重新派发已消耗的旧策略机会或打开封存终测。
-
-传感几何与等更新训练/32开发已闭合：详见sensor_audit、sensor_model_manifest和sensor_learning_walltime。纠偏16机会目前只发布预登记，不称已有恢复或新自主收益。H12继续训练真实加载回执与54回归记录一并保留。
+`manifest.json`逐文件SHA；`*_copy_receipts.json`保留本地来源。HDF5、RGB-D、大权重和视频按既有边界留本机，公开数值审计输入/来源SHA。不得重派已消耗机会，不读取历史封存终测。集中说明见`research_docs/AB_NEXT_STAGE_20261203.md`。
