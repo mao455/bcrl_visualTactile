@@ -628,6 +628,13 @@ class TargetResidual(nn.Module):
             history_valid = torch.where(active, torch.cat((history_valid[:, 1:], valid[:, tick, None]), 1), history_valid)
         next_state = dict(visual=visual_state, tactile=ts, motion=motion_state,
             memory=memory_state, history=history, history_valid=history_valid)
+        local_context=None
+        if getattr(self,'local_feedback_adapter_profile',{}).get('history_lags') is not None:
+            sensed=inputs['sensor_geometry']
+            normalized_geometry=((sensed-self.sensor_geometry.mean)/self.sensor_geometry.std).clamp(-10.,10.)
+            local_context,local_state=self.local_feedback_adapter.history_context(
+                normalized_geometry,valid,state.get('local_geometry_history'))
+            next_state['local_geometry_history']=local_state
         if state_only:
             # The decoder/output head never feed the recurrent state. Recompute
             # all current-parameter sensor/history modules, then skip only the
@@ -648,7 +655,7 @@ class TargetResidual(nn.Module):
             sensed=inputs['sensor_geometry']
             normalized_geometry=((sensed-self.sensor_geometry.mean)/self.sensor_geometry.std).clamp(-10.,10.)
             correction=self.local_feedback_adapter(sensed,normalized_geometry,normalized,
-                plan[...,0,:],raw)
+                plan[...,0,:],raw,history_context=local_context)
             raw=torch.where(valid[...,None],raw+correction,0.)
         return raw, next_state
 

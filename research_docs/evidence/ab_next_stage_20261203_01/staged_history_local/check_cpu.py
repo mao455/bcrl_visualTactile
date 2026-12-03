@@ -27,6 +27,8 @@ for role in 'AB':
  historical=copy.deepcopy(base);torch.manual_seed(481);m.install(historical,m.HISTORY_PROFILE)
  assert torch.equal(current.local_feedback_adapter.net[0].weight,historical.local_feedback_adapter.net[0].weight[:,:197])
  assert not torch.count_nonzero(historical.local_feedback_adapter.net[0].weight[:,197:])
+ for key,value in current.local_feedback_adapter.state_dict().items():
+  if key!='net.0.weight':assert torch.equal(value,historical.local_feedback_adapter.state_dict()[key])
  for model in [current,historical]:model.eval()
  entry=next(x for x in read(ROOT/'sensor_geometry_reinitialize_r04_v1/complete.json')['episodes'] if x['identity']=='r04_A_291204100')
  with np.load(entry['cache']) as z:condition=torch.from_numpy(z['condition'].copy())

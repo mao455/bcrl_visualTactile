@@ -20,8 +20,12 @@ PROFILE = dict(version='sensor_local_feedback_adapter_v1',inner_distance_m=.06,
 CENTER_PROFILE=dict(PROFILE,version="sensor_center_distance_local_feedback_adapter_v1",
  gate_distance="norm(mean of four symmetric observed object-minus-goal keypoint vectors); translation only")
 
+HISTORY_PROFILE=dict(CENTER_PROFILE,version='sensor_center_history_local_feedback_adapter_v1',
+ history_lags=[1,6,12],history='Normalized actually observed geometry at preceding native ticks, plus one presence flag per lag; episode reset only',
+ inputs='current197 plus causal3x(geometry52,presence1)',history_parameters='none; fixed buffers only')
+
 def validate(value):
- if value not in (PROFILE,CENTER_PROFILE):raise ValueError('Unknown local feedback adapter profile')
+ if value not in (PROFILE,CENTER_PROFILE,HISTORY_PROFILE):raise ValueError('Unknown local feedback adapter profile')
  return copy.deepcopy(value)
 
 
@@ -30,7 +34,7 @@ def measured_gate(geometry,profile=None):
  if geometry.shape[-1]!=52 or not torch.isfinite(geometry).all():
   raise ValueError('Expected finite observed geometry52')
  error=geometry[...,38:50].reshape(*geometry.shape[:-1],4,3)
- distance=(error.mean(-2).norm(dim=-1) if profile==CENTER_PROFILE else error.norm(dim=-1).amax(-1))
+ distance=(error.mean(-2).norm(dim=-1) if profile in (CENTER_PROFILE,HISTORY_PROFILE) else error.norm(dim=-1).amax(-1))
  gate=((profile['outer_distance_m']-distance)/(profile['outer_distance_m']-profile['inner_distance_m'])).clamp(0.,1.)
  reliable=(geometry[...,50]<.5)&(geometry[...,51]<=profile['maximum_stale_ticks']/60.+1e-7)
  return torch.where(reliable,gate,0.)
@@ -41,11 +45,40 @@ class LocalFeedbackAdapter(nn.Module):
   super().__init__();self.profile=validate(PROFILE if profile is None else profile)
   self.net=nn.Sequential(nn.Linear(197,256),nn.SiLU(),nn.Linear(256,256),nn.SiLU(),nn.Linear(256,29))
   nn.init.zeros_(self.net[-1].weight);nn.init.zeros_(self.net[-1].bias)
+  if self.profile==HISTORY_PROFILE:
+   previous=self.net[0];expanded=nn.Linear(356,256)
+   with torch.no_grad():
+    expanded.weight.zero_();expanded.weight[:,:197].copy_(previous.weight);expanded.bias.copy_(previous.bias)
+   self.net[0]=expanded
 
- def forward(self,geometry,normalized_geometry,normalized_robot,nominal,parent_raw):
+ def history_context(self,normalized_geometry,valid,state=None):
+  if self.profile!=HISTORY_PROFILE:raise ValueError('No historical inputs in this adapter profile')
+  batch,steps,_=normalized_geometry.shape
+  if valid.shape!=(batch,steps):raise ValueError('History validity shape differs')
+  if state is None:
+   past=normalized_geometry.new_zeros(batch,12,52);present=torch.zeros(batch,12,dtype=torch.bool,device=normalized_geometry.device)
+  else:
+   past,present=state['geometry'],state['valid']
+   if past.shape!=(batch,12,52) or present.shape!=(batch,12):raise ValueError('History state shape differs')
+  rows=[]
+  for tick in range(steps):
+   pieces=[]
+   for lag in self.profile['history_lags']:
+    flag=present[:,-lag,None];pieces.extend([torch.where(flag,past[:,-lag],0.),flag.to(normalized_geometry.dtype)])
+   rows.append(torch.cat(pieces,-1))
+   active=valid[:,tick,None]
+   past=torch.where(active[...,None],torch.cat([past[:,1:],normalized_geometry[:,tick,None]],1),past)
+   present=torch.where(active,torch.cat([present[:,1:],active],1),present)
+  return torch.stack(rows,1),dict(geometry=past,valid=present)
+
+ def forward(self,geometry,normalized_geometry,normalized_robot,nominal,parent_raw,history_context=None):
   if normalized_robot.shape[-1]!=178 or parent_raw.shape[-1]!=29 or nominal.shape!=parent_raw.shape:
    raise ValueError('Local feedback input alignment differs')
   value=torch.cat((normalized_geometry,normalized_robot[...,:87],nominal,parent_raw.detach()),-1)
+  if self.profile==HISTORY_PROFILE:
+   if history_context is None or history_context.shape!=(*value.shape[:-1],159):raise ValueError('Actual causal geometry history required')
+   value=torch.cat([value,history_context],-1)
+  elif history_context is not None:raise ValueError('Unexpected history for current-only adapter')
   return self.net(value)*measured_gate(geometry,self.profile)[...,None]
 
 

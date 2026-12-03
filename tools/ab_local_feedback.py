@@ -38,7 +38,8 @@ def gate(root,role):
   with torch.no_grad():
    original,state=parent({k:x for k,x in inputs.items() if k!='sensor_geometry'});raw,new_state=model(inputs)
   def equal(a,b):return torch.equal(a,b) if isinstance(a,torch.Tensor) else a.keys()==b.keys() and all(equal(a[k],b[k]) for k in a)
-  assert torch.equal(raw,original) and equal(state,new_state)
+  core_state=lambda x:{k:v for k,v in x.items() if k!='local_geometry_history'}
+  assert torch.equal(raw,original) and equal(state,core_state(new_state))
   observed_gate=measured_gate(inputs['sensor_geometry'],v['local_feedback_adapter']);assert (observed_gate>0).any() and (observed_gate==0).any()
   frozen={k:x.detach().clone() for k,x in model.state_dict().items() if not k.startswith('local_feedback_adapter.')}
   optimizer=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=1e-4,weight_decay=1e-4)
@@ -52,7 +53,23 @@ def gate(root,role):
    assert torch.isfinite(norm) and norm>0;optimizer.step();updates.append(dict(update=step+1,loss=float(loss),gradient_norm=float(norm)))
   assert all(torch.equal(value,model.state_dict()[key]) for key,value in frozen.items())
   with torch.no_grad():
-   updated,updated_state=model(inputs);assert torch.equal(updated[observed_gate==0],original[observed_gate==0]) and equal(state,updated_state)
+   updated,updated_state=model(inputs);assert torch.equal(updated[observed_gate==0],original[observed_gate==0]) and equal(new_state,updated_state)
+   history_gpu_checks=None
+   if v['local_feedback_adapter'].get('history_lags') is not None:
+    assert torch.count_nonzero(model.local_feedback_adapter.net[0].weight[:,197:])>0
+    _,prefix_state=model(inputs,state_only=True);assert equal(prefix_state,updated_state)
+    carried=None;predictions=[]
+    for first in range(0,len(record['robot']),32):
+     chunk=residual_batch([record],first,min(first+32,len(record['robot'])),'cuda:0')
+     value,carried=model(chunk,carried);predictions.append(value)
+    sequence=torch.cat(predictions,1)
+    assert equal(carried['local_geometry_history'],updated_state['local_geometry_history'])
+    full_chain=model.compose_chain(record['base'].to('cuda:0')[None],updated,record['gate'].to('cuda:0')[None],limits,previous=inputs['robot'][...,58:87])
+    chunk_chain=model.compose_chain(record['base'].to('cuda:0')[None],sequence,record['gate'].to('cuda:0')[None],limits,previous=inputs['robot'][...,58:87])
+    command_error=float((full_chain['u_exec']-chunk_chain['u_exec']).abs().max());assert command_error<=2e-6
+    history_gpu_checks=dict(extra_history_weights_learned=True,prefix_only_full_state_exact=True,
+      chunk_history_exact=True,chunk_command_max_abs_rad=command_error,
+      raw_chunk_max_abs=float((sequence-updated).abs().max()),state_does_not_depend_on_local_parameters=True)
   near_change=float((updated-original)[observed_gate>0].abs().max());assert near_change>0
  del parent,model,inputs,original,updated,frozen,optimizer
  import gc
@@ -68,9 +85,10 @@ def gate(root,role):
  exact={key:torch.equal(actual[key],record[key]) for key in ['plan_cursor','plan_valid','previous_nominal_valid','supervision_mask','control_segment'] if key in record}
  assert all(exact.values())
  atomic_json(root/'local_feedback_gate.json',dict(passed=True,utc=time.time(),role=role,actual_new_identity=identity,
-  frames=len(record['robot']),inherited_all_tensors_exact=True,inherited_parameters_frozen=True,initial_raw_and_state_exact=True,
+  frames=len(record['robot']),inherited_all_tensors_exact=True,inherited_parameters_frozen=True,initial_raw_and_inherited_state_exact=True,
   far_raw_and_all_recurrent_state_exact_after_updates=True,near_raw_max_change=near_change,
-  temporary_updates=updates,formal_updates=0,no_gate_checkpoint_saved=True,serial_cache_errors=errors,serial_cache_exact=exact))
+  temporary_updates=updates,formal_updates=0,no_gate_checkpoint_saved=True,serial_cache_errors=errors,serial_cache_exact=exact,
+  history_gpu_checks=history_gpu_checks))
  print(json.dumps(dict(passed=True,role=role,identity=identity)))
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('mode',choices=['configure','gate']);p.add_argument('--root',type=Path,required=True);p.add_argument('--role',choices=['A','B'],required=True);a=p.parse_args()
