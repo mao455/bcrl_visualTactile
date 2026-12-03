@@ -151,6 +151,8 @@ def prepare(root,output,*,lanes,count=8,seed=28142000,identities=None,delays=Non
 
 def validate_takeover_plan(plan):
     """The selected registration decides which opportunities are legal."""
+    from visuotactile.cadence_collection import validate as validate_cadence_collection
+    validate_cadence_collection(plan)
     from visuotactile.training_expansion import COLLECTION_CONTRACT,validate_collection_plan
     from tools.tight_fresh_stage_takeover import validate_plan
     if plan.get('stage_takeover_contract')==COLLECTION_CONTRACT:

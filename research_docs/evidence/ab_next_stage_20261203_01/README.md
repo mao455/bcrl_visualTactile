@@ -7,3 +7,5 @@
 `cadence_audit/` 提供逐例成功、阶段、配对与真实时延；六个 cadence 目录包含逐回合结果、初态、布局、时间及原生指标输入。`matched_h24_e08*` 保留失败尝试、恢复后的缓存索引、配置、逐更新曲线、终态与进程回收回执。`local_model_manifest.json` 给出本地权重 SHA；权重、原始 HDF5、RGB-D 和视频留本机。
 
 复核：`.venv_isaacsim/bin/python -m tools.ab_next_report`；重新导出：`.venv_isaacsim/bin/python -m tools.ab_next_delivery`。不要重新派发已消耗的旧策略机会或打开封存终测。
+
+传感几何与等更新训练/32开发已闭合：详见sensor_audit、sensor_model_manifest和sensor_learning_walltime。纠偏16机会目前只发布预登记，不称已有恢复或新自主收益。H12继续训练真实加载回执与54回归记录一并保留。

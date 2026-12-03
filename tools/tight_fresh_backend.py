@@ -145,6 +145,9 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
             normalization_identity=v['residual_normalization_identity'],
             round_index=v['dagger_round'], source_group=role)
         prior_saved = continuation_source(v['continuation_from'], 'u_expert', stats, v['residual_normalization_identity'])
+        if v.get('plan_horizon')==12 and prior_saved['contract'].get('horizon')==12:
+            from visuotactile.horizon12 import continuation_profile
+            v['horizon_adaptation']=continuation_profile()
         if prior_saved['configuration']['base_sha256'] != prior['sha256']:
             raise ValueError('Prior backend was not paired with the inherited frontend')
         candidate = TargetResidual(torch.load(stats, map_location='cpu', weights_only=False), v['fixed_residual_scales'],

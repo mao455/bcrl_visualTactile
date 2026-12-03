@@ -374,7 +374,7 @@ def load_residual_continuation(model, saved, statistics_sha256, *, scale_adaptat
             history_change_preserves_deployment_recurrence=True)
     if horizon_adaptation is not None:
         audit.update(horizon_adaptation=horizon_adaptation,requires_training_before_deployment=True,
-            parameters='All prior parameters; plan_position.weight first12 rows, all other tensors exact')
+            parameters=('All trained H12 parameters and12 position rows exact' if horizon_adaptation['source_horizon']==12 else 'All prior parameters; plan_position.weight first12 rows, all other tensors exact'))
     return audit
 
 
