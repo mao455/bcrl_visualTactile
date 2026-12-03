@@ -1220,6 +1220,9 @@ def residual_setup(root, *, selected=False, smoke=False):
     if v.get('continuation_from'):
         from .native_data import supervision_mask_sha256
         saved=continuation_source(v['continuation_from'],'u_expert',residual_statistics_path,residual_normalization_identity)
+        if saved['configuration'].get('sensor_geometry') is not None:
+            from .sensor_continuation import install_rear
+            configuration['sensor_geometry_continuation_admission']=install_rear(model,saved,v.get('sensor_geometry'),v.get('sensor_geometry_continuation'))
         audit=load_residual_continuation(model,saved,residual_statistics_sha256,
             scale_adaptation=v.get('residual_scale_adaptation'),head_reset=head_reset,
             horizon_adaptation=v.get('horizon_adaptation'))
@@ -1246,10 +1249,11 @@ def residual_setup(root, *, selected=False, smoke=False):
     if v.get('sensor_geometry') is not None:
         from .sensor_feedback import install,attach_records
         if not v.get('continuation_from'):raise ValueError('Sensor variant requires a complete trained A/B source')
-        model=install(model,v['sensor_geometry'])
+        inherited_sensor=hasattr(model,'sensor_geometry')
+        if not inherited_sensor:model=install(model,v['sensor_geometry'])
         configuration['sensor_geometry_cache_audit']=attach_records(records,data,v['sensor_geometry'])
         configuration['sensor_geometry_initialization']=dict(old_parameters_and_buffers_preserved=True,
-            new_parameters='sensor_geometry.net only; final layer zero',requires_training_before_deployment=True)
+            new_parameters=('none; every trained geometry tensor inherited' if inherited_sensor else 'sensor_geometry.net only; final layer zero'),requires_training_before_deployment=True)
         configuration['architecture']=model.architecture()
         configuration['architecture']['sensor_geometry']=v['sensor_geometry']
     if tick_window is not None:

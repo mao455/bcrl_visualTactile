@@ -1,0 +1,74 @@
+{
+  "version": "tight_project_job_v1",
+  "operation": "train",
+  "resource_root": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01",
+  "stages": [
+    {
+      "entry": "ab_geometry_continuation_gate",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01",
+        "--role",
+        "A"
+      ]
+    },
+    {
+      "entry": "frontend",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01",
+        "--role",
+        "A",
+        "--epochs",
+        "60",
+        "--full-trajectory-batch"
+      ]
+    },
+    {
+      "entry": "ab_correction_finalize",
+      "args": [
+        "finalize",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01",
+        "--role",
+        "A",
+        "--epochs",
+        "60"
+      ]
+    },
+    {
+      "entry": "backend_prepare",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01",
+        "--role",
+        "A",
+        "--epochs",
+        "60",
+        "--continue-rear",
+        "--planning-stride",
+        "6",
+        "--frozen-visual-io-json",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01/frozen_visual_io.json"
+      ]
+    },
+    {
+      "entry": "backend_cache",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01/A/backend"
+      ]
+    },
+    {
+      "entry": "backend_train",
+      "args": [
+        "--job",
+        "state",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01/A/backend/A",
+        "--output",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/correction_r02_A_e60_attempt01/A/backend/A/training"
+      ]
+    }
+  ]
+}

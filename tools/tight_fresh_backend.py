@@ -93,6 +93,15 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
         v['planning_cadence']=matched_cadence(saved['contract'],planning_stride)
         if cache_planning is not None and planning_stride != 12:
             raise ValueError('Offline anchor batching supports K12 only')
+    if (root/'matched_offline_planning.json').exists():
+        from visuotactile.offline_planning import validate_profile as validate_cache_profile
+        requested=validate_cache_profile(read(root/'matched_offline_planning.json'))
+        if cache_planning is not None:raise ValueError('Ambiguous old and matched offline profiles')
+        if (requested['version']!='offline_matched_anchor_batch_v2'
+                or requested['noise_draw_shape']!=[1,saved['contract']['horizon'],29]
+                or requested['planning_interval_ticks']!=planning_stride):
+            raise ValueError('Matched offline planning differs from actual frontend H/K')
+        cache_planning=requested
     from visuotactile.paired_curve_diagnostics import load as load_curve_diagnostics
     curve_diagnostics=load_curve_diagnostics(root)
     if curve_diagnostics is not None:v['family_phase_diagnostics']=curve_diagnostics
@@ -153,6 +162,13 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
         candidate = TargetResidual(torch.load(stats, map_location='cpu', weights_only=False), v['fixed_residual_scales'],
             execution_adapter=v['execution_adapter'], loss_contract=v['loss_contract'],
             history_contract=v['history_contract'], output_contract=v['output_contract'],horizon=v.get('plan_horizon',24))
+        if prior_saved['configuration'].get('sensor_geometry') is not None:
+            from visuotactile.sensor_continuation import install_rear,VERSION
+            declaration=read(root/'sensor_geometry_continuation.json')
+            if declaration.get('version')!=VERSION:raise ValueError('Missing feedback geometry continuation declaration')
+            v['sensor_geometry']=declaration['sensor']
+            v['sensor_geometry_continuation']=VERSION
+            v['sensor_geometry_continuation_admission']=install_rear(candidate,prior_saved,v['sensor_geometry'],VERSION)
         load_residual_continuation(candidate, prior_saved, v['residual_statistics_sha256'],
             head_reset=continuation_head_reset,horizon_adaptation=v.get('horizon_adaptation'))
         del candidate, prior_saved

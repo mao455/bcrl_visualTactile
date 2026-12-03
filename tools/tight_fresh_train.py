@@ -373,8 +373,10 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
                 raise ValueError('Frozen frontend continuation or affine changed')
             source=torch.load(path,map_location='cpu',weights_only=False)
             if source.get('configuration',{}).get('frontend_sensor_geometry') is not None:
-                raise ValueError('This experiment initializes a new geometry branch from the registered nongeometry parent')
-            if transdex is not None:
+                from visuotactile.sensor_continuation import initialize_front
+                inherited_geometry=initialize_front(model,source,front_sensor,continuation.get('sensor_geometry_continuation'))
+                atomic_json(out/'frontend_geometry_continuation.json',inherited_geometry)
+            elif transdex is not None:
                 from visuotactile.transdex_models import copy_compatible
                 expected = dict(model.contract)
                 expected.pop('perception_encoder')
@@ -393,7 +395,7 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
             pose_contexts,pose_reports=prepare_pose_contexts(data,records)
             atomic_json(out/'visual_auxiliary_labels.json',dict(spec=auxiliary,episodes=pose_reports,
                 scope='Current loss-only pose targets; original legal action masks are unchanged'))
-        if front_sensor is not None:
+        if front_sensor is not None and not hasattr(model,'frontend_geometry'):
             install_front_sensor(model,front_sensor)
             atomic_json(out/'frontend_sensor_initialization.json',dict(profile=front_sensor,
                 zero_initial_delta=bool(model.frontend_geometry.net[-1].weight.count_nonzero()==0 and model.frontend_geometry.net[-1].bias.count_nonzero()==0),
