@@ -1215,6 +1215,12 @@ def residual_setup(root, *, selected=False, smoke=False):
         saved=continuation_source(v['continuation_from'],'u_expert',residual_statistics_path,residual_normalization_identity)
         audit=load_residual_continuation(model,saved,residual_statistics_sha256,
             scale_adaptation=v.get('residual_scale_adaptation'),head_reset=head_reset)
+        if v.get('perception_encoder') == 'transdex_C_perception_v1':
+            from .transdex_models import install_backend, copy_compatible
+            model = install_backend(model)
+            audit['C_initialization'] = copy_compatible(model, saved['model'], encoder_prefix='tactile.')
+            configuration['architecture'] = model.architecture()
+            configuration['architecture']['tactile_encoder'] = 'TransDex author SA/force-query CA, five-finger force adapter'
         configuration.update(continuation_audit=audit,teacher_supervision='u_expert',
             history='complete actual student-prefix/expert-suffix history; only expert-executed suffix supplies supervision',
             normalization_train_ids=normalization_train,normalizer_recomputed=False)

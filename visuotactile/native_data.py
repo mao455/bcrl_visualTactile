@@ -330,6 +330,10 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
     real history has been replayed. Current model conditions and per-tick visual
     features are recomputed; learned hidden states never become a reusable cache.
     """
+    if base.contract.get('perception_encoder') == 'transdex_C_perception_v1':
+        from .transdex_cache import cache_episode
+        return cache_episode(base, record, entry, lease, progress=progress, cache_identity=cache_identity,
+            offline_planning_profile=offline_planning_profile, frozen_visual_io=frozen_visual_io)
     from .position_control import bounded_targets
     device=next(base.parameters()).device
     from .inference_planning import validate_matched_cadence
