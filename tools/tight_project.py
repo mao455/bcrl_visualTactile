@@ -17,6 +17,7 @@ import time
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
     "ab_reinitialized_local": ("train", "tools.ab_reinitialized_local", []),
+    "ab_shadow_supervision": ("train", "tools.ab_shadow_supervision", []),
     "ab_rear_sensor_gate": ("prepare", "tools.ab_rear_sensor_gate", []),
     "ab_frozen_history_gate": ("prepare", "tools.ab_frozen_history_gate", []),
     "ab_correction_r04_aggregate": ("prepare", "tools.ab_correction_r04_learning", []),

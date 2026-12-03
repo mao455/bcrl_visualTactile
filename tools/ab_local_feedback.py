@@ -30,6 +30,10 @@ def gate(root,role):
  saved=torch.load(reg['parent_backend'],map_location='cpu',weights_only=False)
  assert sha256(reg['parent_backend'])==reg['parent_backend_sha256']
  identity=reg['actual_new_ids'][0];assert identity in data['splits']['train'];record=records[identity]
+ original_record=torch.load(rear/'nominal'/(identity+'.pt'),map_location='cpu',weights_only=False)
+ if v.get('recorded_shadow_supervision') is not None:
+  assert record['shadow_supervision_mask'].any() and not (record['shadow_supervision_mask']&record['executed_supervision_mask']).any()
+  assert torch.equal(record['target'][record['executed_supervision_mask']],original_record['target'][record['executed_supervision_mask']])
  assert all(torch.equal(value.cpu(),model.state_dict()[key].cpu()) for key,value in saved['model'].items())
  assert all(p.requires_grad==name.startswith('local_feedback_adapter.') for name,p in model.named_parameters())
  with lease.block():
@@ -80,15 +84,18 @@ def gate(root,role):
   actual_observed=visual_records(rear/'state_data',[identity],'G00',device='cpu')
  actual=cache_residual_episode(front,actual_observed[identity],data['entries'][identity],lease,
   cache_identity=record['cache_identity'],planning_cadence=v['planning_cadence'],transfer_mode='episode',scheduler_index_mode='host')
- errors={key:float((actual[key]-record[key]).abs().max()) for key in ['plans','base','visual','robot','target','previous_nominal']}
+ errors={key:float((actual[key]-original_record[key]).abs().max()) for key in ['plans','base','visual','robot','target','previous_nominal']}
  assert max(errors.values())<=1e-5
- exact={key:torch.equal(actual[key],record[key]) for key in ['plan_cursor','plan_valid','previous_nominal_valid','supervision_mask','control_segment'] if key in record}
+ exact={key:torch.equal(actual[key],original_record[key]) for key in ['plan_cursor','plan_valid','previous_nominal_valid','supervision_mask','control_segment'] if key in record}
  assert all(exact.values())
  atomic_json(root/'local_feedback_gate.json',dict(passed=True,utc=time.time(),role=role,actual_new_identity=identity,
   frames=len(record['robot']),inherited_all_tensors_exact=True,inherited_parameters_frozen=True,initial_raw_and_inherited_state_exact=True,
   far_raw_and_all_recurrent_state_exact_after_updates=True,near_raw_max_change=near_change,
   temporary_updates=updates,formal_updates=0,no_gate_checkpoint_saved=True,serial_cache_errors=errors,serial_cache_exact=exact,
-  history_gpu_checks=history_gpu_checks))
+  history_gpu_checks=history_gpu_checks,
+  recorded_suggestion_ticks=int(record.get('shadow_supervision_mask',torch.zeros_like(record['supervision_mask'])).sum()),
+  training_supervision_contract=cfg.get('teacher_supervision'),
+  serial_cache_comparison='Original immutable nominal payload; explicit training-only suggestion overlay is separately checked'))
  print(json.dumps(dict(passed=True,role=role,identity=identity)))
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('mode',choices=['configure','gate']);p.add_argument('--root',type=Path,required=True);p.add_argument('--role',choices=['A','B'],required=True);a=p.parse_args()

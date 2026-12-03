@@ -1272,6 +1272,16 @@ def residual_setup(root, *, selected=False, smoke=False):
             new_final_layer_zero=True,requires_training_before_deployment=True)
     if tick_window is not None:
         configuration['history']='current-weight full prefix only after optimizer update; unchanged-weight detached carry between32tick chunks'
+    if v.get('recorded_shadow_supervision') is not None:
+        if v.get('local_feedback_adapter') is None or v.get('fresh_recovery_weighting') is not None or v.get('recovery_prefix') is not None:
+            raise ValueError('Recorded suggestions require explicit frozen-core local-head learning without recovery reweighting')
+        from .shadow_supervision import attach as attach_shadow
+        configuration['recorded_shadow_supervision_audit']=attach_shadow(records,data,v['recorded_shadow_supervision'])
+        from .native_data import supervision_mask_sha256
+        configuration['executed_supervision_mask_sha256']=configuration['supervision_mask_sha256']
+        configuration['supervision_mask_sha256']=supervision_mask_sha256(records)
+        configuration['teacher_supervision']='executed_u_expert_suffix_plus_recorded_unexecuted_teacher_prefix_suggestions'
+        configuration['history']='Full actual observed histories; executed expert suffix plus explicitly separate unexecuted teacher suggestions on registered reliable student prefixes; original transition control authority preserved'
     from .fresh_recovery import fresh_recovery_plan
     fresh_weighting,_,fresh_population=fresh_recovery_plan(data,v,records)
     if fresh_weighting is not None:
