@@ -181,3 +181,7 @@ graph对照补充限制：16组初始采样RNG一致，但首个实际计划均�
 发布复核发现，已有manifest中的226个轻量npz与3个日志被仓库全局ignore排除，先前提交并未包含这些229文件。现显式补齐101988508字节，最大单文件1662433字节；逐文件SHA与既有清单核验。原始HDF5/RGB-D/视频、大权重和大缓存仍留本机。此修正只补齐既有证据，不修改成绩或新增物理机会；详细回执publication_numeric_repair_20261203.json。
 
 已完成的前轮几何后端16自主回合重新评分：A/B近60mm位置估计P95分别0.644/0.640mm，全程最大stale30/24拍。真值只评分，不输入策略；近孔估计误差不支持将全部近孔失败统一归为失锁，当前完整前端几何自主结果仍待产出。原实际成绩A0/8、B1/8保持。
+
+## 2026-12-03 前端发布SHA口径更正，实际末轮选择与缓存保持
+
+先前文字误把finished.json中的验证最佳checkpoint_sha256写成末轮SHA。该字段在显式末轮选择之前生成，对应保留的validation_best.pt。真正固定epoch60/2340更新部署与匹配缓存始终使用A 7b47a17af878c419bbc4b29899806a46b990c93a67ea46ca1872ab4f621b70ae、B 143f4741b10335a4dc8f0141c9d6d975d5022f35c1e5cf47df5ee4ba206eb1f7。两组milestone/last/best软链接与cache index实际SHA逐一核验；无模型覆盖、无重选、无追加训练。此前e0edff32/f1b85b97是验证最佳身份，不能用于本轮固定末轮部署。准确路径/年龄与回执见front_geometry_selected_identity.json和各deployment_selection.json。

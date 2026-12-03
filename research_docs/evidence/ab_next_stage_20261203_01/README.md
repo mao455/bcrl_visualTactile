@@ -1,3 +1,7 @@
+## 2026-12-03 前端发布SHA口径更正，实际末轮选择与缓存保持
+
+先前文字误把finished.json中的验证最佳checkpoint_sha256写成末轮SHA。该字段在显式末轮选择之前生成，对应保留的validation_best.pt。真正固定epoch60/2340更新部署与匹配缓存始终使用A 7b47a17af878c419bbc4b29899806a46b990c93a67ea46ca1872ab4f621b70ae、B 143f4741b10335a4dc8f0141c9d6d975d5022f35c1e5cf47df5ee4ba206eb1f7。两组milestone/last/best软链接与cache index实际SHA逐一核验；无模型覆盖、无重选、无追加训练。此前e0edff32/f1b85b97是验证最佳身份，不能用于本轮固定末轮部署。准确路径/年龄与回执见front_geometry_selected_identity.json和各deployment_selection.json。
+
 ## 2026-12-03 两前端60轮完成，补齐先前被Git忽略的数值证据
 
 21:44 A/B前端均60轮/2340更新完成，6新纠偏1160合法tick在各前端均60独立有效更新；A末轮SHA e0edff3210d4259d4bd73a1f4140df5a58a2721a7c05310ab1eda90b3700aa35，B f1b85b97fe4fca8d089a65565f92f21464a37a2cb6edce9358c0541ed4cd1564。匹配缓存与后端仍在运行，不能称完整学习结束。两条并行链及之后各8自主开发保持，最终32未打开。
