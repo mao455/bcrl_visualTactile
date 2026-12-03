@@ -1,0 +1,165 @@
+--- a/visuotactile/sensor_feedback.py
++++ b/visuotactile/sensor_feedback.py
+@@ -37,6 +37,8 @@
+         fusion='add to current learned feedback before recurrent memory and query',
+         allowed_inputs=['image','depth_valid','proprio','actuator_target_rad','episode_id','step_id'],
+         uses_expert=False, uses_truth=False)
++    if registration.get('estimator_extension') is not None:
++        result['estimator_extension']=registration['estimator_extension']
+     validate(result)
+     return result
+ 
+@@ -56,6 +58,9 @@
+             raise ValueError('Sensor estimator code changed: '+name)
+     for path,digest in value.get('asset_sha256',{}).items():
+         if sha256(path)!=digest:raise ValueError('Sensor CAD/FK asset changed: '+path)
++    if value.get('estimator_extension') is not None:
++        from .sensor_reinitialization import validate_extension
++        validate_extension(value['estimator_extension'])
+     return copy.deepcopy(value)
+ 
+ 
+@@ -125,6 +130,11 @@
+     def __init__(self, config, metadata, lane=0):
+         self.config=validate(config)
+         self.calibration=calibrated_metadata(read(config['calibration']),metadata,lane)
++        from .sensor_pose import RGBDTracker
++        self.tracker_factory=RGBDTracker
++        if config.get('estimator_extension') is not None:
++            from .sensor_reinitialization import ReinitializingTracker
++            self.tracker_factory=ReinitializingTracker
+         self.episode=None;self.next_tick=0;self.records=[]
+ 
+     def observe(self, *, image, depth_valid, proprio, actuator_target_rad, episode_id, step_id):
+@@ -133,7 +143,7 @@
+         start=time.perf_counter();tick=int(step_id);episode=int(episode_id)
+         if self.episode!=episode:
+             if tick!=0:raise ValueError('Geometry history must start at episode tick0')
+-            self.bridge=ActorBridge(self.calibration);self.tracker=RGBDTracker(self.calibration)
++            self.bridge=ActorBridge(self.calibration);self.tracker=self.tracker_factory(self.calibration)
+             self.episode=episode;self.next_tick=0;self.records=[]
+         if tick!=self.next_tick:raise ValueError('Skipped or duplicate geometry observation')
+         b=self.bridge;g=b.robot_geometry(proprio)
+--- a/visuotactile/sensor_reinitialization.py
++++ b/visuotactile/sensor_reinitialization.py
+@@ -0,0 +1,40 @@
++"""Offline candidate: reacquire long-lost CAD poses from current sensor points."""
++import time
++import numpy as np
++from visuotactile.sensor_pose import RGBDTracker
++from visuotactile.sensor_expert_bridge import matrix_pose
++
++class ReinitializingTracker(RGBDTracker):
++    def __init__(self,calibration):
++        super().__init__(calibration);self.last_attempt=-100000;self.reinitializations=[]
++    def update(self,images,valid,poses,geometry,tick):
++        start=time.perf_counter();obj,hole,quality=super().update(images,valid,poses,geometry,tick)
++        if quality['lost'] and quality['stale_ticks']>=5 and tick-self.last_attempt>=12 and quality['red_points']>=40:
++            self.last_attempt=tick
++            red,_,_=self.clouds(images,valid,poses)
++            candidate,score,p90=self.initialize_object(red)
++            accepted=bool(np.isfinite(candidate).all() and np.sqrt(score)<.004 and p90<.006)
++            self.reinitializations.append(dict(tick=tick,accepted=accepted,surface_rmse_m=float(np.sqrt(score)),surface_p90_m=p90))
++            if accepted:
++                self.object=candidate;self.last_valid_tick=tick;obj=matrix_pose(candidate)
++                quality.update(lost=False,stale_ticks=0,surface_rmse_m=float(np.sqrt(score)),surface_p90_m=p90,reinitialized=True)
++        quality['fit_s']=time.perf_counter()-start
++        return obj,hole,quality
++
++
++def validate_extension(value):
++    from .compact import sha256
++    from pathlib import Path
++    expected=dict(version='current_sensor_lost5_reinitialize12_v1',stale_trigger=5,
++        minimum_interval=12,minimum_red_points=40,maximum_rmse_m=.004,maximum_p90_m=.006)
++    if any(value.get(k)!=v for k,v in expected.items()) or set(value)!=set(expected)|{'source','source_sha256'}:
++        raise ValueError('Unknown sensor reinitialization profile')
++    # The registered candidate source contains exactly this tracker class. Runtime
++    # validation binds its class body separately from the installation helpers.
++    import inspect,hashlib
++    registered=Path(value['source'])
++    if sha256(registered)!=value['source_sha256']:
++        raise ValueError('Registered estimator source changed')
++    if inspect.getsource(ReinitializingTracker) not in registered.read_text():
++        raise ValueError('Runtime tracker differs from registered candidate')
++    return dict(value)
+--- a/visuotactile/sensor_runtime.py
++++ b/visuotactile/sensor_runtime.py
+@@ -0,0 +1,52 @@
++"""Explicit estimator-only evaluation on unchanged learned A/B weights."""
++import copy
++from .compact import sha256
++from .sensor_feedback import validate as validate_sensor
++from .sensor_reinitialization import validate_extension,ReinitializingTracker
++VERSION='frozen_shared_sensor_reinitialize_v1'
++
++def configure_frontend(base, config, expected_frontend_sha):
++    if set(config)!={'version','frontend_sha256','extension','gate','gate_sha256'} or config['version']!=VERSION:
++        raise ValueError('Unknown estimator-only variant')
++    if config['frontend_sha256']!=expected_frontend_sha:
++        raise ValueError('Estimator-only variant frontend identity mismatch')
++    import json
++    if sha256(config['gate'])!=config['gate_sha256'] or not json.loads(open(config['gate']).read())['passed']:
++        raise ValueError('Estimator gate identity changed or failed')
++    extension=validate_extension(config['extension'])
++    if not hasattr(base,'frontend_sensor') or not hasattr(base.model,'frontend_geometry'):
++        raise ValueError('Estimator-only variant requires a trained geometric frontend')
++    sensor=base.frontend_sensor
++    if sensor.episode is not None or sensor.next_tick!=0 or sensor.records:
++        raise ValueError('Cannot change estimator after control begins')
++    if sensor.config.get('estimator_extension') is not None:
++        raise ValueError('Estimator already extended')
++    original=copy.deepcopy(sensor.config)
++    deployed=validate_sensor(dict(original,estimator_extension=extension))
++    if {k:v for k,v in deployed.items() if k!='estimator_extension'}!=original:
++        raise ValueError('Estimator-only variant changed other sensor bindings')
++    sensor.config=deployed;sensor.tracker_factory=ReinitializingTracker
++    base.sensor_runtime_variant=copy.deepcopy(config)
++    return dict(version=VERSION,trained_sensor_profile=original,deployed_sensor_profile=deployed,
++        frontend_sha256=expected_frontend_sha,weights_changed=False,normalization_changed=False,
++        action_contract_changed=False,applied_before_first_observation=True)
++
++def install_controller(controller,saved,config):
++    if set(config)!=set(saved):raise ValueError('Estimator variant roles differ')
++    # A dual conditioned policy must share one causal estimate. Configure reuse first.
++    for role,model in controller.models.items():
++        for lane in model.lanes:
++            front=getattr(lane.base,'frontend_sensor',None)
++            rear=getattr(lane,'sensor_geometry',None)
++            if rear is not None and (rear is not front or not hasattr(lane,'sensor_geometry_reuse')):
++                raise ValueError('Dual geometry reinitialization requires registered current-estimate reuse first')
++            if front is None or front.episode is not None or front.next_tick or front.records:
++                raise ValueError('Estimator variant must precede every lane observation')
++    receipt={}
++    for role,model in controller.models.items():
++        receipt[role]=[]
++        for lane in model.lanes:
++            value=configure_frontend(lane.base,config[role],saved[role]['configuration']['base_sha256'])
++            value['feedback_shares_deployed_estimator']=getattr(lane,'sensor_geometry',None) is lane.base.frontend_sensor
++            receipt[role].append(value)
++    return receipt
+--- a/visuotactile/queued_rollout.py
++++ b/visuotactile/queued_rollout.py
+@@ -244,6 +244,11 @@
+                 reuse_receipt=configure(controller,saved,plan['sensor_geometry_reuse'])
+                 atomic_json(output/'sensor_geometry_reuse.json',reuse_receipt)
+                 metadata['sensor_geometry_reuse']=reuse_receipt
++            if plan.get('sensor_runtime_variant') is not None:
++                from .sensor_runtime import install_controller as install_sensor_runtime
++                sensor_receipt=install_sensor_runtime(controller,saved,plan['sensor_runtime_variant'])
++                atomic_json(output/'sensor_runtime_variant.json',sensor_receipt)
++                metadata['sensor_runtime_variant']=sensor_receipt
+             render=RenderLanes(env)
+         if capture or diagnostic:
+             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)
+--- a/visuotactile/native_controller.py
++++ b/visuotactile/native_controller.py
+@@ -208,6 +208,8 @@
+                     observed_counts=dict(control_ticks=self.next_step,plans=self.plan_count))
+         if hasattr(self,'frontend_sensor'):
+             result['frontend_sensor_geometry']=dict(profile=self.model.frontend_geometry_profile,
++                deployed_sensor_profile=self.frontend_sensor.config,
++                runtime_variant=getattr(self,'sensor_runtime_variant',None),
+                 calibration=self.frontend_sensor.calibration,rows=self.frontend_sensor.records,
+                 scope='Actual current RGB-D/FK estimates entering the learned diffusion condition; no truth or expert input')
+         return result
