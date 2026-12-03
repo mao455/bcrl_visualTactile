@@ -1115,6 +1115,8 @@ def residual_setup(root, *, selected=False, smoke=False):
     from .inference_planning import validate_matched_cadence
     cadence=validate_matched_cadence(v.get('planning_cadence'),s.get('base_contracts',{}).get(root.name))
     if index.get('planning_cadence')!=cadence:raise ValueError('Backend and cache cadence differ')
+    if index.get('sensor_training_cache_override')!=v.get('sensor_training_cache_override'):
+        raise ValueError('Backend and nominal cache sensor attachment differ')
     cache_planning=v.get('cache_offline_planning_profile')
     if cache_planning is not None:
         from .offline_planning import validate_profile
@@ -1251,7 +1253,10 @@ def residual_setup(root, *, selected=False, smoke=False):
         if not v.get('continuation_from'):raise ValueError('Sensor variant requires a complete trained A/B source')
         inherited_sensor=hasattr(model,'sensor_geometry')
         if not inherited_sensor:model=install(model,v['sensor_geometry'])
-        configuration['sensor_geometry_cache_audit']=attach_records(records,data,v['sensor_geometry'])
+        from .offline_sensor_cache import resolve
+        attachment,audit=resolve(v,v['sensor_geometry'])
+        configuration['sensor_geometry_cache_audit']=attach_records(records,data,attachment)
+        if audit is not None:configuration['sensor_training_cache_admission']=audit
         configuration['sensor_geometry_initialization']=dict(old_parameters_and_buffers_preserved=True,
             new_parameters=('none; every trained geometry tensor inherited' if inherited_sensor else 'sensor_geometry.net only; final layer zero'),requires_training_before_deployment=True)
         configuration['architecture']=model.architecture()

@@ -1621,6 +1621,8 @@ def residual_cache(root, *, acceptance=False):
             residual_statistics_sha256=v['residual_statistics_sha256'],residual_normalization_identity=v['residual_normalization_identity'],
             sampler=dict(steps=16,seed=7091,horizon=horizon,commit=12,prediction='sample'),
             inputs='causal_actual_student_expert_prefix; separate_previous_nominal' if v.get('dagger_round') else 'causal_full_expert_prefix; separate_previous_nominal')
+        if v.get('sensor_training_cache_override') is not None:
+            identity_fields['sensor_training_cache_override']=v['sensor_training_cache_override']
         if cadence is not None:identity_fields['planning_cadence']=cadence
         if planning is not None:identity_fields['cache_offline_planning_profile']=planning
         if v.get('visual_arithmetic') is not None:
@@ -1660,7 +1662,10 @@ def residual_cache(root, *, acceptance=False):
                     with lease.block():model=load_policy(saved,'cuda:0').requires_grad_(False).eval()
                     if hasattr(model,'frontend_geometry'):
                         from visuotactile.frontend_sensor import attach
-                        attach(records,data,model.frontend_geometry_profile)
+                        from visuotactile.offline_sensor_cache import frontend
+                        attachment,audit=frontend(v,model.frontend_geometry_profile)
+                        attach(records,data,attachment)
+                        if audit is not None:write(root/'sensor_training_cache_admission.json',audit)
                     del saved
                 visual_path=root/'state_data/perception'/(identity+'.pt')
                 require(sha(visual_path)==visual_index['entries'][identity]['sha256'],'Frozen DINO cache differs')

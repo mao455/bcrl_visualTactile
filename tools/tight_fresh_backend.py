@@ -172,6 +172,11 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
         load_residual_continuation(candidate, prior_saved, v['residual_statistics_sha256'],
             head_reset=continuation_head_reset,horizon_adaptation=v.get('horizon_adaptation'))
         del candidate, prior_saved
+    override=root/'sensor_training_cache_override.json'
+    if override.exists():
+        from visuotactile.offline_sensor_cache import resolve
+        v['sensor_training_cache_override']=read(override)
+        _,v['sensor_training_cache_admission']=resolve(v,v.get('sensor_geometry'))
     session = copy.deepcopy(read(root / 'session.json'))
     if (root/'transdex.json').exists():
         v['perception_encoder'] = 'transdex_C_perception_v1'

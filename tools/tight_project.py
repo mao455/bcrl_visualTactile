@@ -16,6 +16,8 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "ab_correction_r03_aggregate": ("prepare", "tools.ab_correction_r03_learning", []),
+    "ab_frozen_rear": ("train", "tools.ab_frozen_rear", []),
     "ab_correction_r02_aggregate": ("prepare", "tools.ab_correction_r02_learning", []),
     "ab_geometry_continuation_gate": ("train", "tools.ab_geometry_continuation_gate", []),
     "ab_sensor_reuse_gate": ("prepare", "tools.ab_sensor_reuse_gate", []),
