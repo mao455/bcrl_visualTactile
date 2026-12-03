@@ -1,0 +1,129 @@
+{
+  "job": {
+    "version": "tight_project_job_v1",
+    "operation": "train",
+    "resource_root": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+    "stages": [
+      {
+        "entry": "backend_prepare",
+        "args": [
+          "--root",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+          "--role",
+          "A",
+          "--epochs",
+          "60",
+          "--continue-rear",
+          "--planning-stride",
+          "6",
+          "--frozen-visual-io-json",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03/frozen_visual_io.json"
+        ]
+      },
+      {
+        "entry": "ab_reinitialized_local",
+        "args": [
+          "configure",
+          "--root",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+          "--role",
+          "A"
+        ]
+      },
+      {
+        "entry": "ab_reinitialized_local",
+        "args": [
+          "reuse",
+          "--root",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+          "--role",
+          "A"
+        ]
+      },
+      {
+        "entry": "ab_local_feedback",
+        "args": [
+          "gate",
+          "--root",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+          "--role",
+          "A"
+        ]
+      },
+      {
+        "entry": "backend_train",
+        "args": [
+          "--job",
+          "state",
+          "--root",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03/A/backend/A",
+          "--output",
+          "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03/A/backend/A/training"
+        ]
+      }
+    ]
+  },
+  "commands": [
+    [
+      "/home/CNS2025331827/docs/bc+rl_RSS/.venv_isaacsim/bin/python",
+      "-m",
+      "tools.tight_fresh_backend",
+      "--root",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+      "--role",
+      "A",
+      "--epochs",
+      "60",
+      "--continue-rear",
+      "--planning-stride",
+      "6",
+      "--frozen-visual-io-json",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03/frozen_visual_io.json"
+    ],
+    [
+      "/home/CNS2025331827/docs/bc+rl_RSS/.venv_isaacsim/bin/python",
+      "-m",
+      "tools.ab_reinitialized_local",
+      "configure",
+      "--root",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+      "--role",
+      "A"
+    ],
+    [
+      "/home/CNS2025331827/docs/bc+rl_RSS/.venv_isaacsim/bin/python",
+      "-m",
+      "tools.ab_reinitialized_local",
+      "reuse",
+      "--root",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+      "--role",
+      "A"
+    ],
+    [
+      "/home/CNS2025331827/docs/bc+rl_RSS/.venv_isaacsim/bin/python",
+      "-m",
+      "tools.ab_local_feedback",
+      "gate",
+      "--root",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03",
+      "--role",
+      "A"
+    ],
+    [
+      "/home/CNS2025331827/docs/bc+rl_RSS/.venv_isaacsim/bin/python",
+      "-m",
+      "visuotactile.anchor_continue",
+      "residual-train",
+      "--job",
+      "state",
+      "--root",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03/A/backend/A",
+      "--output",
+      "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/reinitialized_local_r04_A_e60_attempt03/A/backend/A/training"
+    ]
+  ],
+  "pid": 817005,
+  "utc": 1796332132.0965297,
+  "source_commit": "9c817334ec912015c024c674bf67cb75f9eb6602"
+}
