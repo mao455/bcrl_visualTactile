@@ -36,7 +36,7 @@ def prepare(role):
  plan.update(pairs={role:pair},inference_planning={role:backend_planning_profile(saved,k)},resource_root=str(out),
   source_sha256={str(p):sha256(p) for folder in ['tools','visuotactile'] for p in sorted((PROJECT/folder).rglob('*.py'))},
   source_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),utc=time.time(),
-  selection='Same110/frozen parents and fixed60 local learning with matched current-sensor reacquisition; original affines; opened old8/fresh8 development, no expert',
+  selection='Center-distance local gate: same110/frozen parents and fixed60 learning with matched current-sensor reacquisition; original affines; opened old8/fresh8 development, no expert',
   learning_registration_sha256=sha256(learning/'registration.json'))
  session=read(ROOT/'session.json');session.update(resource_root=str(out),owned_worker_roots=[str(out)],planning_hz=60/k)
  atomic_json(out/'session.json',session);atomic_json(out/'plan.json',plan)

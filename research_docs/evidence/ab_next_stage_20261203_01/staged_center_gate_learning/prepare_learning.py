@@ -1,4 +1,4 @@
-"""Register a finite near-hole-only learned adapter after matched evaluation closes."""
+"""Register a finite center-distance-gated adapter after matched evaluation closes."""
 import json,time
 from pathlib import Path
 import torch

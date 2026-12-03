@@ -7,13 +7,13 @@ from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
 
 def configure(root,role):
- from visuotactile.local_feedback_adapter import PROFILE
- reg=read(root/'registration.json')
+ from visuotactile.local_feedback_adapter import PROFILE,validate
+ reg=read(root/'registration.json');adapter=validate(reg.get('adapter',PROFILE))
  for dest in [root/role/'backend',root/role/'backend'/role]:
   for name in ['session.json','configuration.json']:
    p=dest/name;obj=read(p);v=obj['residual_pair']
    assert not v.get('sensor_geometry') and v['continuation_from']['sha256']==reg['parent_backend_sha256']
-   v.update(sensor_geometry=reg['sensor'],local_feedback_adapter=PROFILE,
+   v.update(sensor_geometry=reg['sensor'],local_feedback_adapter=adapter,
     selection='Fixed comparison_epoch_60.pt; train only local adapter, no validation selection')
    atomic_json(p,obj)
  atomic_json(root/'local_configuration_ready.json',dict(utc=time.time(),registration_sha256=sha256(root/'registration.json')))
@@ -39,7 +39,7 @@ def gate(root,role):
    original,state=parent({k:x for k,x in inputs.items() if k!='sensor_geometry'});raw,new_state=model(inputs)
   def equal(a,b):return torch.equal(a,b) if isinstance(a,torch.Tensor) else a.keys()==b.keys() and all(equal(a[k],b[k]) for k in a)
   assert torch.equal(raw,original) and equal(state,new_state)
-  observed_gate=measured_gate(inputs['sensor_geometry']);assert (observed_gate>0).any() and (observed_gate==0).any()
+  observed_gate=measured_gate(inputs['sensor_geometry'],v['local_feedback_adapter']);assert (observed_gate>0).any() and (observed_gate==0).any()
   frozen={k:x.detach().clone() for k,x in model.state_dict().items() if not k.startswith('local_feedback_adapter.')}
   optimizer=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=1e-4,weight_decay=1e-4)
   mask=record['supervision_mask'].to('cuda:0')[None];limits=record['limits'].to('cuda:0')[None,None];updates=[]

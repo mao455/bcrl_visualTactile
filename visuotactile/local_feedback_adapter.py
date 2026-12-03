@@ -17,23 +17,28 @@ PROFILE = dict(version='sensor_local_feedback_adapter_v1',inner_distance_m=.06,
  uses_expert=False,uses_truth=False)
 
 
+CENTER_PROFILE=dict(PROFILE,version="sensor_center_distance_local_feedback_adapter_v1",
+ gate_distance="norm(mean of four symmetric observed object-minus-goal keypoint vectors); translation only")
+
 def validate(value):
- if value!=PROFILE:raise ValueError('Unknown local feedback adapter profile')
+ if value not in (PROFILE,CENTER_PROFILE):raise ValueError('Unknown local feedback adapter profile')
  return copy.deepcopy(value)
 
 
-def measured_gate(geometry):
+def measured_gate(geometry,profile=None):
+ profile=PROFILE if profile is None else validate(profile)
  if geometry.shape[-1]!=52 or not torch.isfinite(geometry).all():
   raise ValueError('Expected finite observed geometry52')
- distance=geometry[...,38:50].reshape(*geometry.shape[:-1],4,3).norm(dim=-1).amax(-1)
- gate=((PROFILE['outer_distance_m']-distance)/(PROFILE['outer_distance_m']-PROFILE['inner_distance_m'])).clamp(0.,1.)
- reliable=(geometry[...,50]<.5)&(geometry[...,51]<=PROFILE['maximum_stale_ticks']/60.+1e-7)
+ error=geometry[...,38:50].reshape(*geometry.shape[:-1],4,3)
+ distance=(error.mean(-2).norm(dim=-1) if profile==CENTER_PROFILE else error.norm(dim=-1).amax(-1))
+ gate=((profile['outer_distance_m']-distance)/(profile['outer_distance_m']-profile['inner_distance_m'])).clamp(0.,1.)
+ reliable=(geometry[...,50]<.5)&(geometry[...,51]<=profile['maximum_stale_ticks']/60.+1e-7)
  return torch.where(reliable,gate,0.)
 
 
 class LocalFeedbackAdapter(nn.Module):
- def __init__(self):
-  super().__init__()
+ def __init__(self,profile=None):
+  super().__init__();self.profile=validate(PROFILE if profile is None else profile)
   self.net=nn.Sequential(nn.Linear(197,256),nn.SiLU(),nn.Linear(256,256),nn.SiLU(),nn.Linear(256,29))
   nn.init.zeros_(self.net[-1].weight);nn.init.zeros_(self.net[-1].bias)
 
@@ -41,7 +46,7 @@ class LocalFeedbackAdapter(nn.Module):
   if normalized_robot.shape[-1]!=178 or parent_raw.shape[-1]!=29 or nominal.shape!=parent_raw.shape:
    raise ValueError('Local feedback input alignment differs')
   value=torch.cat((normalized_geometry,normalized_robot[...,:87],nominal,parent_raw.detach()),-1)
-  return self.net(value)*measured_gate(geometry)[...,None]
+  return self.net(value)*measured_gate(geometry,self.profile)[...,None]
 
 
 def install(model,profile):
@@ -54,6 +59,6 @@ def install(model,profile):
  if torch.count_nonzero(final.weight) or torch.count_nonzero(final.bias):
   raise ValueError('Local adapter cannot alter or inherit a learned feedback embedding')
  model.requires_grad_(False)
- model.local_feedback_adapter=LocalFeedbackAdapter().to(model.action_scale.device)
+ model.local_feedback_adapter=LocalFeedbackAdapter(profile).to(model.action_scale.device)
  model.local_feedback_adapter_profile=profile
  return model
