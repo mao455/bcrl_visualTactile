@@ -225,11 +225,15 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                 inference_scheduler_index_mode='host')
             # Same physical executor for both matched complete policies.
             metadata['execution_adapter']=next(iter(saved.values()))['configuration']['execution_adapter']
+            if 'inference_planning' in plan:metadata['inference_planning']=plan['inference_planning']
+            metadata['cadence_profile']=plan.get('cadence_profile')
             if diagnostic:
                 metadata['expert_diagnostic']=dict(diagnostic,student_inputs_expert=False,data_admission=False)
                 metadata['missing_fields'].pop('raw_expert_before_player_clip',None)
             controller=MultiPolicyController(saved,metadata,dino,n,neural_batch=True,scheduler_index_mode='host',
-                vision_microbatch=batch['vision_microbatch'],vision_tail_profile=plan['batch'].get('vision_tail_profile'))
+                vision_microbatch=batch['vision_microbatch'],vision_tail_profile=plan['batch'].get('vision_tail_profile'),
+                measure_cadence=bool(plan.get('cadence_profile')),
+                **({'planning_stride':plan['planning_stride']} if 'planning_stride' in plan else {}))
             render=RenderLanes(env)
         if capture or diagnostic:
             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)
@@ -307,6 +311,7 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
             # Once the finite task queue is empty, retire unused products.
             for lane,running in enumerate(active):render.set(lane,running or bool(queue))
             packet=env.research_packet
+            observation_available=time.perf_counter()
             before_active=list(active);local_ticks=[len(row) for row in rows]
             with lease.block():
                 t=time.perf_counter();actor=expert_actor_input(teacher,player)
@@ -316,14 +321,26 @@ def run_queue(env,player,lease,output,cases,pairs,saved,dino,plan,*,capture_pool
                     expert[ids]=active_expert_action(player,actor,ids)
                     raw_batch=torch.zeros_like(expert);raw_batch[ids]=raw['mean'];raw['mean']=raw_batch
                 profile['expert_s']+=time.perf_counter()-t
+                if plan.get('cadence_profile'):torch.cuda.synchronize()
                 t=time.perf_counter();control_started=t;commands=controller.act(packet,env._diagnostics(),active)
-                profile['controller_s']+=time.perf_counter()-t
+                if plan.get('cadence_profile'):torch.cuda.synchronize()
+                controller_wall_s=time.perf_counter()-t
+                profile['controller_s']+=controller_wall_s
                 if bridge is not None:bridge.submit(raw['mean'],expert,bridge.tick,active)
                 before_rng=isolated.stream.state[2].clone()
                 before_cuda=isolated.stream.state[3]['state'].clone() if len(isolated.stream.state)>3 else None
                 t=time.perf_counter();teacher,_,terminated,truncated,_=isolated.step(commands)
                 profile['environment_s']+=time.perf_counter()-t
                 tr=env.last_transition
+                if plan.get('cadence_profile'):
+                    torch.cuda.synchronize()
+                    for lane,running in enumerate(active):
+                        if not running:continue
+                        c=controller.lanes[lane];tick=local_ticks[lane]
+                        if tick==0:c.cadence_timing_rows=[]
+                        c.cadence_timing_rows.append(dict(tick=tick,planning=tick%c.planning_stride==0,
+                            active_lanes=sum(active),controller_s=controller_wall_s,
+                            dino_s=controller.last_dino_wall_s,observation_to_next_observation_s=time.perf_counter()-observation_available))
                 if any(running and getattr(controller.lanes[lane],'policy_kind',None)=='vitacformer' for lane,running in enumerate(active)):
                     torch.cuda.synchronize()
                 for lane,running in enumerate(active):

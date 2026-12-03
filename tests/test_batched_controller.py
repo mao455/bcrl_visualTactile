@@ -139,7 +139,7 @@ def test_mixed_roles_share_one_current_dino_batch():
             self.frames+=len(ids)
             return torch.tensor(range(4))[:,None].float().expand(-1,29)
         def vision_execution_report(self):return dict(real_lanes=self.frames)
-    c=object.__new__(MultiPolicyController);c.models={'A':Policy(),'B':Policy()}
+    c=object.__new__(MultiPolicyController);c.models={'A':Policy(),'B':Policy()};c.has_vitac=False
     c.roles=['A','B','A','B'];c.count=4;c.visual_frames=[0]*4;c.dino=Dino()
     c.vision_microbatch=2;c.vision_tail_profile=None
     c.shared_vision_work=dict(calls=0,real_lanes=0,processed_images=0,padding_lanes=0)

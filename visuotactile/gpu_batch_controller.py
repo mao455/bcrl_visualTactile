@@ -20,6 +20,7 @@ class MultiPolicyController:
     """Reuse A/B weights while each assigned lane retains independent memory."""
     def __init__(self,saved,metadata,dino,count,**kwargs):
         from .vitac_controller import ViTacBatchedController
+        self.measure_cadence=kwargs.pop('measure_cadence',False)
         self.models={role:(ViTacBatchedController(value,metadata,dino,count,**kwargs)
                           if value.get('policy_kind')=='vitacformer' else
                           GPUBatchedResidualController(value,metadata,dino,count,**kwargs))
@@ -73,7 +74,11 @@ class MultiPolicyController:
         first=next(iter(self.models.values()))
         kwargs=dict(vision_microbatch=self.vision_microbatch)
         if self.vision_tail_profile is not None:kwargs['vision_tail_profile']=self.vision_tail_profile
+        if getattr(self,'measure_cadence',False):torch.cuda.synchronize()
+        vision_started=time.perf_counter()
         features=self.dino.forward_lanes(packet['image'][ids,:,:3].to(first.device),**kwargs)
+        if getattr(self,'measure_cadence',False):torch.cuda.synchronize()
+        self.last_dino_wall_s=time.perf_counter()-vision_started
         from .models.native_vision import vision_lane_budget
         work=vision_lane_budget(len(ids),self.vision_microbatch,vision_tail_profile=self.vision_tail_profile)
         for key in ('real_lanes','processed_images','padding_lanes'):self.shared_vision_work[key]+=work[key]
@@ -150,7 +155,7 @@ class GPUBatchedResidualController(BatchedResidualController):
                 prior = torch.cat((requested.to(device), applied.to(device),
                     (p['time_s'][i]-stamp.to(device)).float().repeat(2), torch.ones(1, device=device)))
             past.append(prior)
-        measured = [c.timings.begin('gpu_batched_complete_controller', tick) for c,tick in zip(controllers,clocks)]
+        measured = [c.timings.begin('gpu_batched_observation_history', tick) for c,tick in zip(controllers,clocks)]
         stamps = p['time_s']
         robot = robot_rows(q, qd, p['actuator_target_rad'], torch.stack(past),
                           stamps-torch.stack([b.started for b in bases]))
@@ -177,8 +182,10 @@ class GPUBatchedResidualController(BatchedResidualController):
                                           [stamps[i]-f[1] for f in m.frames]))
             frame_valid.append(torch.stack([torch.zeros_like(p['camera_valid'][i])]*pad+[f[2] for f in m.frames]))
         visual = read_batch(model.vision,torch.stack(frame_tokens),torch.stack(frame_ages),torch.stack(frame_valid))
-        replanners=[i for i,tick in enumerate(clocks) if tick%12==0]
+        for c,t in zip(controllers,measured):c.timings.finish(t)
+        replanners=[i for i,tick in enumerate(clocks) if tick%self.planning_stride==0]
         if replanners:
+            planning_timers=[controllers[i].timings.begin('ddim_plan',clocks[i]) for i in replanners]
             rows=[]
             for i in replanners:
                 history=[torch.cat((r,(stamps[i]-t).float().reshape(1),torch.ones(1,device=device)))
@@ -190,10 +197,13 @@ class GPUBatchedResidualController(BatchedResidualController):
             for j,i in enumerate(replanners):
                 bases[i].last_condition=condition[j:j+1]; bases[i].plan=prediction[j:j+1]
                 controllers[i].batch_observed_counts['plans']+=1
+                bases[i].plan_count=controllers[i].batch_observed_counts['plans']
+                controllers[i].timings.finish(planning_timers[j])
+        measured=[c.timings.begin('backend_input_forward_compose',t) for c,t in zip(controllers,clocks)]
         limits=torch.stack([b.limits for b in bases])
         full_plans=torch.cat([b.plan for b in bases])
         full_plans=torch.maximum(torch.minimum(full_plans,limits[:,None,:,1]),limits[:,None,:,0])
-        cursor=torch.tensor([t%12 for t in clocks],device=device)
+        cursor=torch.tensor([t%self.planning_stride for t in clocks],device=device)
         nominal=full_plans[torch.arange(n,device=device),cursor]
         indices=cursor[:,None]+torch.arange(24,device=device)[None]
         remaining=full_plans.gather(1,indices.clamp_max(23)[...,None].expand(-1,-1,29))

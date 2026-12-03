@@ -57,12 +57,15 @@ class InferenceTimings:
 
 
 class NativeController:
-    def __init__(self, saved, metadata, dino=None, device='cuda:0', scheduler_index_mode='legacy', *, first_plan_recorder=None):
+    def __init__(self, saved, metadata, dino=None, device='cuda:0', scheduler_index_mode='legacy', *, first_plan_recorder=None, planning_stride=12):
         from .state_history import trained_continuation_updates
         if trained_continuation_updates(saved) < 1:
             raise ValueError('An untrained native policy cannot control')
         with torch.random.fork_rng(devices=[]):
             self.model = load_policy(saved, device)
+        from .inference_planning import validate_planning_stride
+        self.planning_stride = validate_planning_stride(planning_stride, self.model.contract)
+        self.plan_count = 0
         self.device, self.dino = torch.device(device), dino
         self.first_plan_recorder = first_plan_recorder
         if first_plan_recorder is not None and (self.model.group!='I-HistoryDP'
@@ -89,11 +92,12 @@ class NativeController:
             self.episode, self.next_step, self.memory, self.plan = episode, 0, None, None
             self.execution = ExecutionHistory(1)
             self.position_previous = None
+            self.plan_count = 0
             self.started = packet['time_s'][0].cpu()
             self.timings = InferenceTimings(self.device)
         if step != self.next_step:
             raise ValueError('Native tick skipped or duplicated')
-        measured = self.timings.begin('native_planning' if step%12==0 else 'native_history',step)
+        measured = self.timings.begin('native_planning' if step%self.planning_stride==0 else 'native_history',step)
         observation_measured = self.timings.begin('robot_history_input',step)
         stamp = packet['time_s'][0].cpu()
         if self.position_mode:
@@ -143,7 +147,7 @@ class NativeController:
         history_measured = self.timings.begin('learned_visual_and_history',step)
         self.memory = self.model.observe(robot.to(self.device), stamp.to(self.device), step, frame, self.memory,tactile=touch)
         self.timings.finish(history_measured)
-        if step % 12 == 0:
+        if step % self.planning_stride == 0:
             self.last_condition = self.model.condition(self.memory, stamp.to(self.device))
         if step==0 and self.first_plan_recorder is not None:
             self.first_plan_recorder.before_sampling(episode,step,dict(
@@ -155,22 +159,23 @@ class NativeController:
                 camera_time_s=frame['time'],camera_valid=frame['valid'],camera_frame=packet['camera_frame'][0],
                 episode_id=packet['episode_id'][0],step_id=packet['step_id'][0]),self.generator)
         self._pending_observation = (packet, step, measured)
-        return self.last_condition if step % 12 == 0 else None
+        return self.last_condition if step % self.planning_stride == 0 else None
 
     @torch.no_grad()
     def finish_plan(self, plan=None):
         packet, step, measured = self._pending_observation
-        if step % 12 == 0:
+        if step % self.planning_stride == 0:
             if plan is None:raise ValueError('Planning tick requires its newly computed plan')
             self.plan = plan.cpu()
+            self.plan_count += 1
             if step==0 and self.first_plan_recorder is not None:
                 self.first_plan_recorder.after_sampling(int(packet['episode_id'][0]),self.plan,self.generator)
         elif plan is not None:raise ValueError('Unexpected plan outside a planning tick')
         if self.position_mode:
             from .position_control import bounded_targets
-            self.command=bounded_targets(self.plan[:,step%12],self.limits)
+            self.command=bounded_targets(self.plan[:,step%self.planning_stride],self.limits)
         else:
-            self.command = self.plan[:, step % 12].clamp(-1, 1)
+            self.command = self.plan[:, step % self.planning_stride].clamp(-1, 1)
         self.last_packet = packet
         self.next_step += 1
         self.timings.finish(measured)
@@ -189,7 +194,9 @@ class NativeController:
         return self.finish_plan(plan)
 
     def inference_metrics(self):
-        return self.timings.report()
+        from .inference_planning import planning_profile
+        return dict(self.timings.report(), inference_planning=planning_profile(self.model.contract,self.planning_stride),
+                    observed_counts=dict(control_ticks=self.next_step,plans=self.plan_count))
 
     def observe_execution(self, transition):
         if self.position_mode:
@@ -201,7 +208,7 @@ class NativeController:
 
 class ResidualController:
     """One frozen DP tick followed by one independent 60Hz residual tick."""
-    def __init__(self,saved,metadata,dino=None,device='cuda:0',scheduler_index_mode='legacy',*,first_plan_recorder=None):
+    def __init__(self,saved,metadata,dino=None,device='cuda:0',scheduler_index_mode='legacy',*,first_plan_recorder=None,planning_stride=12):
         from .compact import sha256
         from .models.native_dp import TargetResidual, LegacyTargetResidual, load_residual
         from .state_history import trained_continuation_updates
@@ -211,8 +218,11 @@ class ResidualController:
         if sha256(config['base_checkpoint'])!=config['base_sha256']:raise ValueError('Frozen base identity changed')
         base=torch.load(config['base_checkpoint'],map_location='cpu',weights_only=False)
         if base['contract']!=saved['contract']:raise ValueError('Residual/base contract differs')
+        from .inference_planning import backend_planning_profile
+        self.inference_planning=backend_planning_profile(saved,planning_stride)
         self.base=NativeController(base,metadata,dino,device,scheduler_index_mode=scheduler_index_mode,
-            first_plan_recorder=first_plan_recorder)
+            first_plan_recorder=first_plan_recorder,planning_stride=planning_stride)
+        self.planning_stride=self.base.planning_stride
         self.model=self.base.model.eval().requires_grad_(False)
         self.residual=load_residual(saved,device).requires_grad_(False)
         from .position_control import validate_execution_environment
@@ -257,7 +267,7 @@ class ResidualController:
         input_measured=self.timings.begin('backend_input_and_transfer',tick)
         if tick%self.model.contract.get('visual_stride',12)==0:self.visual=residual_visual(self.model,self.base.memory,packet['time_s'][0].to(self.device)).cpu()
         plan=bounded_targets(self.base.plan[0],self.base.limits)[None]
-        remaining,valid=remaining_target_plan(plan,tick%12)
+        remaining,valid=remaining_target_plan(plan,tick%self.planning_stride)
         touch={target:packet[source][0].cpu() for source,target in (
             ('contact_substeps_w_N','force_w_N'),('contact_substeps_local_N','force_local_N'),
             ('finger_position_base_m','position_base_m'),('finger_rotation_base','rotation_base'),('contact_time_s','time_s'))}
@@ -265,7 +275,7 @@ class ResidualController:
             tactile=touch,tactile_valid=packet['contact_valid'][0].cpu().bool().repeat(2))
         from .models.native_dp import TargetResidual
         if self.residual.version==TargetResidual.version:
-            record.update(plan_cursor=torch.tensor([tick%12]),
+            record.update(plan_cursor=torch.tensor([tick%self.planning_stride]),
                 previous_nominal=torch.zeros_like(nominal) if self.previous_nominal is None else self.previous_nominal,
                 previous_nominal_valid=torch.tensor([self.previous_nominal is not None]))
         inputs=residual_batch([record],0,1,self.device)
@@ -324,7 +334,7 @@ class ResidualController:
     def inference_metrics(self):
         base=self.base.inference_metrics();residual=self.timings.report()
         rows=base['rows']+residual['rows']
-        result=dict(base,rows=rows,summary=InferenceTimings.summarize(rows),
+        result=dict(base,inference_planning=self.inference_planning,rows=rows,summary=InferenceTimings.summarize(rows),
             pending_cuda_events=base['pending_cuda_events']+residual['pending_cuda_events'],
             residual_scope='residual_forward_compose includes Transformer/recurrence/composition and original CPU result copies; combined_controller additionally includes nominal and residual input preparation')
         if hasattr(self,'batch_observed_counts'):result['batch_observed_counts']=dict(self.batch_observed_counts)

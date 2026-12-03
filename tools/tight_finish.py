@@ -1542,7 +1542,7 @@ def residual_prepare(root, configuration=None):
     write(root/'status.json',dict(state='PREPARED',stage='residual_acceptance_pending',utc=time.time(),formal_updates=0))
 
 
-def recover_residual_cache(path, identity, record, entry, binding, *, offline_planning_profile=None):
+def recover_residual_cache(path, identity, record, entry, binding, *, offline_planning_profile=None, planning_cadence=None):
     """Validate an orphan against current source history before indexing it.
 
     Identity is necessary but insufficient: actual issued history and expert
@@ -1554,6 +1554,10 @@ def recover_residual_cache(path, identity, record, entry, binding, *, offline_pl
     cached=torch.load(path,map_location='cpu',weights_only=False)
     require(cached.get('cache_offline_planning_profile')==offline_planning_profile,'Orphan cache planning profile differs')
     require(cached.get('cache_identity')==binding and cached.get('identity')==identity,'Orphan cache identity differs')
+    from visuotactile.inference_planning import validate_matched_cadence
+    cadence=validate_matched_cadence(planning_cadence)
+    require(cached.get('planning_cadence')==cadence,'Orphan cadence differs')
+    horizon=24 if cadence is None else cadence['horizon'];stride=12 if cadence is None else cadence['planning_stride']
     n=len(record['robot']);actual=residual_observations(entry,record['robot'],record['time'])
     for key in ('robot','tactile_valid','gate'):
         require(torch.equal(cached[key],actual[key]),'Orphan actual feedback differs: '+key)
@@ -1563,16 +1567,16 @@ def recover_residual_cache(path, identity, record, entry, binding, *, offline_pl
     for key in ('supervision_mask','control_segment'):
         require((key in cached)==(key in record),'Orphan supervision contract differs: '+key)
         if key in record:require(torch.equal(cached[key],record[key].cpu()),'Orphan supervision mask differs: '+key)
-    for key,shape in dict(plans=(n,24,29),plan_valid=(n,24),base=(n,29),visual=(n,512),previous_nominal=(n,29)).items():
+    for key,shape in dict(plans=(n,horizon,29),plan_valid=(n,horizon),base=(n,29),visual=(n,512),previous_nominal=(n,29)).items():
         require(tuple(cached[key].shape)==shape and torch.isfinite(cached[key]).all(),'Orphan prediction shape/value differs: '+key)
-    cursor=torch.arange(n)%12
-    require(torch.equal(cached['plan_cursor'],cursor) and torch.equal(cached['plan_valid'],torch.arange(24)[None]+cursor[:,None]<24),'Orphan plan phase differs')
+    cursor=torch.arange(n)%stride
+    require(torch.equal(cached['plan_cursor'],cursor) and torch.equal(cached['plan_valid'],torch.arange(horizon)[None]+cursor[:,None]<horizon),'Orphan plan phase differs')
     require(torch.equal(cached['base'],cached['plans'][:,0]),'Orphan current nominal differs from remaining plan')
     expected_previous=torch.cat((torch.zeros_like(cached['base'][:1]),cached['base'][:-1]))
     require(torch.equal(cached['previous_nominal'],expected_previous) and torch.equal(cached['previous_nominal_valid'],torch.arange(n)>0),'Orphan nominal history is not strict past')
     if cached.get('nominal_supervision')=='q_reached':require(torch.equal(cached['q_reached'],record['clean_sample'].cpu()),'Orphan reached labels differ')
     require(cached.get('history_source')=='strictly_past_actual_executed_targets_including_student_prefix; never regenerated nominal labels','Orphan issued-history provenance differs')
-    return dict(sha256=sha(path),ticks=n,plans=math.ceil(n/12),recovered_orphan=True)
+    return dict(sha256=sha(path),ticks=n,plans=math.ceil(n/stride),recovered_orphan=True)
 
 
 def residual_overflow(errors, scales):
@@ -1608,12 +1612,16 @@ def residual_cache(root, *, acceptance=False):
     visual_index=read(Path(s['source_root'])/'cache_index.json');began=time.time();completed=0
     total=len(v['groups'])*len(ids);lease=lease_for(root,deadline=s['cache_deadline'])
     for group,base in v['bases'].items():
+        from visuotactile.inference_planning import validate_matched_cadence
+        cadence=validate_matched_cadence(v.get('planning_cadence'),s.get('base_contracts',{}).get(group))
+        horizon=24 if cadence is None else cadence['horizon'];stride=12 if cadence is None else cadence['planning_stride']
         dest=root/group/'nominal';index_path=dest/'index.json'
         identity_fields=dict(base_sha256=base['sha256'],data_sha256=sha(root/'state_data/data.json'),
             statistics_sha256=sha(root/'state_data/statistics.pt'),residual_version=v['version'],
             residual_statistics_sha256=v['residual_statistics_sha256'],residual_normalization_identity=v['residual_normalization_identity'],
-            sampler=dict(steps=16,seed=7091,horizon=24,commit=12,prediction='sample'),
+            sampler=dict(steps=16,seed=7091,horizon=horizon,commit=12,prediction='sample'),
             inputs='causal_actual_student_expert_prefix; separate_previous_nominal' if v.get('dagger_round') else 'causal_full_expert_prefix; separate_previous_nominal')
+        if cadence is not None:identity_fields['planning_cadence']=cadence
         if planning is not None:identity_fields['cache_offline_planning_profile']=planning
         if v.get('visual_arithmetic') is not None:
             identity_fields.update(visual_arithmetic=v['visual_arithmetic'],visual_arithmetic_sha256=v['visual_arithmetic_sha256'])
@@ -1623,6 +1631,7 @@ def residual_cache(root, *, acceptance=False):
         records=visual_records(root/'state_data',all_ids,base.get('modality',base['group']))
         if v.get('dagger_round'):identity_fields['supervision_mask_sha256']=supervision_mask_sha256(records)
         index=read(index_path) if index_path.exists() else dict(identity_fields,episodes={})
+        require(index.get('planning_cadence')==cadence,'Nominal cache cadence differs')
         require(index.get('cache_offline_planning_profile')==planning,'Nominal cache planning profile differs')
         require(index.get('frozen_visual_io')==visual_io,'Nominal cache frozen visual I/O profile differs')
         require(all(index.get(k)==value for k,value in identity_fields.items()),'Nominal cache semantic identity differs')
@@ -1635,7 +1644,7 @@ def residual_cache(root, *, acceptance=False):
             path=dest/(identity+'.pt')
             if path.exists() and identity not in index['episodes']:
                 try:
-                    index['episodes'][identity]=recover_residual_cache(path,identity,records[identity],data['entries'][identity],binding,
+                    index['episodes'][identity]=recover_residual_cache(path,identity,records[identity],data['entries'][identity],binding,planning_cadence=cadence,
                         **({} if planning is None else dict(offline_planning_profile=planning)))
                     write(index_path,index)
                 except Exception as error:
@@ -1657,12 +1666,12 @@ def residual_cache(root, *, acceptance=False):
                     if 'frozen_visual_io_receipt' in kw:visual_io_receipt.update(kw['frozen_visual_io_receipt'])
                     write(root/'cache_progress.json',dict(group=group,identity=identity,episodes=completed,total=total,utc=time.time(),
                         elapsed_s=time.time()-began,eta_seconds=(time.time()-began)*(total-completed)/completed if completed else None,**kw))
-                record=cache_residual_episode(model,records[identity],data['entries'][identity],lease,progress=progress,cache_identity=binding,
+                record=cache_residual_episode(model,records[identity],data['entries'][identity],lease,progress=progress,cache_identity=binding,planning_cadence=cadence,
                     transfer_mode=v.get('cache_transfer_mode','tick'),scheduler_index_mode=v.get('cache_scheduler_index_mode','legacy'),
                     **({} if planning is None else dict(offline_planning_profile=planning)),
                     **({} if visual_io is None else dict(frozen_visual_io=visual_io)))
                 require(all(p.grad is None for p in model.parameters()),'Frozen base received gradient')
-                save(path,record);index['episodes'][identity]=dict(sha256=sha(path),ticks=len(record['robot']),plans=math.ceil(len(record['robot'])/12),
+                save(path,record);index['episodes'][identity]=dict(sha256=sha(path),ticks=len(record['robot']),plans=math.ceil(len(record['robot'])/stride),
                     implementation=dict(transfer_mode=v.get('cache_transfer_mode','tick'),
                         scheduler_index_mode=v.get('cache_scheduler_index_mode','legacy'),
                         **({} if planning is None else dict(offline_planning_profile=planning)),

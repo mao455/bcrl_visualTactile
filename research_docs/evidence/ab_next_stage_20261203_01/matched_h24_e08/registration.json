@@ -1,0 +1,39 @@
+{
+  "version": "ab_matched_learning_v1",
+  "utc": 1796282637.8350804,
+  "evidence": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/cadence_audit/summary.json",
+  "evidence_sha256": "e54f4f3f73fa8b8da3d60c447f4f9f60ccfe6447efaf9c74f70bb40ee03710cb",
+  "roles": {
+    "A": {
+      "horizon": 24,
+      "K": 6
+    },
+    "B": {
+      "horizon": 24,
+      "K": 3
+    }
+  },
+  "selection_reason": "A K6: 2/8 strict and 5/8 first subgoal; B K3: 1/8 strict and 4/8 first subgoal. Small development evidence, no superiority claim.",
+  "data": "Frozen original 72 training + 6 validation; retain original30 normalizers and legal suffix masks",
+  "frontend": "Frozen accepted H24 role-specific parameters and DDIM16",
+  "backend": "Continue each accepted rear; matching newly generated cadence cache; fresh AdamW optimizer",
+  "epochs": 8,
+  "learning_rate": 0.0001,
+  "weight_decay": 0.0001,
+  "selection": "Fixed final comparison_epoch_8.pt; validation diagnostic only",
+  "reason_for_budget": "Bounded first learning cycle on 72 trajectories; preserve remaining window for genuine H12 and evidence-directed control learning, not repeated same-data epochs",
+  "control": "Existing untrained-at-new-K cadence development; no equal-update K12 control in this cycle, so no isolated attribution of learning versus cadence",
+  "development_families": [
+    291203000,
+    291203001,
+    291203002,
+    291203003,
+    291203004,
+    291203005,
+    291203006,
+    291203007
+  ],
+  "evaluation": "New policy opportunities on the same opened development families, no replay of consumed old-policy identities",
+  "independent_final": "Remains unopened until final model/configuration/selection freeze",
+  "next_decision": "Compare complete autonomous strict successes, retained successes and failure stages after training; limited gain triggers control-learning/data investigation"
+}

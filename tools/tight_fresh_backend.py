@@ -21,7 +21,7 @@ def read(path):
 
 def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting=None,
             output_contract=None, continuation_head_reset=None, offline_anchor_batch=None,
-            frozen_visual_io=None, paired_group_deck=None):
+            frozen_visual_io=None, paired_group_deck=None, planning_stride=None):
     import torch
     from visuotactile.position_control import REACHABLE_POSITION_EXECUTION
     from visuotactile.execution_learning import SPAN_PROJECTION_FY_LOSS
@@ -84,6 +84,11 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
         source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
         source_sha256={str(p): sha256(p) for folder in ['visuotactile', 'tools']
             for p in sorted(Path(folder).rglob('*.py'))})
+    if planning_stride is not None:
+        from visuotactile.inference_planning import matched_cadence
+        v['planning_cadence']=matched_cadence(saved['contract'],planning_stride)
+        if cache_planning is not None and planning_stride != 12:
+            raise ValueError('Offline anchor batching supports K12 only')
     from visuotactile.paired_curve_diagnostics import load as load_curve_diagnostics
     curve_diagnostics=load_curve_diagnostics(root)
     if curve_diagnostics is not None:v['family_phase_diagnostics']=curve_diagnostics
@@ -188,6 +193,7 @@ def main():
     parser.add_argument('--role', choices=['A', 'B'], required=True)
     parser.add_argument('--epochs', type=int, default=5)
     parser.add_argument('--continue-rear', action='store_true')
+    parser.add_argument('--planning-stride',type=int,choices=[3,6,12])
     parser.add_argument('--offline-anchor-batch',type=int,
         help='Explicit offline residual-cache DDIM anchor batch; default retains serial plans')
     parser.add_argument('--frozen-visual-io-json',type=Path,
@@ -197,7 +203,7 @@ def main():
     parser.add_argument('--fresh-recovery-weighting-json',type=Path,
         help='Explicit versioned train-only legal-action phase weighting; validation stays unweighted')
     args = parser.parse_args()
-    prepare(args.root, args.role, args.epochs, continue_rear=args.continue_rear,offline_anchor_batch=args.offline_anchor_batch,
+    prepare(args.root, args.role, args.epochs, continue_rear=args.continue_rear,offline_anchor_batch=args.offline_anchor_batch,planning_stride=args.planning_stride,
         fresh_recovery_weighting=read(args.fresh_recovery_weighting_json) if args.fresh_recovery_weighting_json else None,
         frozen_visual_io=read(args.frozen_visual_io_json) if args.frozen_visual_io_json is not None else None,
         paired_group_deck=read(args.paired_group_deck_json) if args.paired_group_deck_json is not None else None)

@@ -1106,6 +1106,9 @@ def residual_setup(root, *, selected=False, smoke=False):
     if smoke and v.get('fresh_recovery_weighting') is not None:
         raise ValueError('Fresh recovery weighting retains the complete validation6 cohort')
     data=read(root/'state_data/data.json');index=read(root/'nominal/index.json');all_splits=data['splits']
+    from .inference_planning import validate_matched_cadence
+    cadence=validate_matched_cadence(v.get('planning_cadence'),s.get('base_contracts',{}).get(root.name))
+    if index.get('planning_cadence')!=cadence:raise ValueError('Backend and cache cadence differ')
     cache_planning=v.get('cache_offline_planning_profile')
     if cache_planning is not None:
         from .offline_planning import validate_profile
@@ -1143,6 +1146,8 @@ def residual_setup(root, *, selected=False, smoke=False):
         path=root/'nominal'/(identity+'.pt')
         if sha256(path)!=index['episodes'][identity]['sha256']:raise ValueError('Nominal cache drift')
         records[identity]=torch.load(path,map_location='cpu',weights_only=False)
+        if records[identity].get('planning_cadence')!=cadence:
+            raise ValueError('Nominal episode cadence differs: '+identity)
         if records[identity].get('cache_offline_planning_profile')!=cache_planning:
             raise ValueError('Nominal episode planning profile differs: '+identity)
     stats=torch.load(residual_statistics_path,map_location='cpu',weights_only=False)

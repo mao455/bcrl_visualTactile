@@ -645,7 +645,7 @@ def prepare(env, isolated, spec, source, output):
 def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, replay=None, video=False,position=False,
           inference=None, takeover_steps=None, expert_speed=None, capture_dataset=False, video_title=None,replay_horizon=None,
           capture_compression='lzf', expert_checkpoint=None, dagger=None, numeric_buffer_steps=32, expert_shadow=True,
-          scheduler_index_mode='legacy', first_plan_forensics=False):
+          scheduler_index_mode='legacy', first_plan_forensics=False, actor_observation_provider=None, planning_stride=12):
     if type(first_plan_forensics) is not bool:
         raise ValueError('First-plan forensics must be explicitly enabled or disabled')
     if first_plan_forensics and (saved is None or replay is not None
@@ -676,6 +676,7 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
             return result
         metadata = env.research_metadata(); metadata['config'] = env.cfg.to_dict()
         metadata['inference_scheduler_index_mode']=scheduler_index_mode
+        metadata['actor_observation_source']=('native_state' if actor_observation_provider is None else 'explicit_sensor_provider')
         if saved is not None and saved.get('configuration',{}).get('execution_adapter') is not None:
             from .position_control import validate_execution_environment
             metadata['execution_adapter']=saved['configuration']['execution_adapter']
@@ -719,9 +720,9 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
             if saved.get('residual_version'):
                 from .native_controller import ResidualController
                 controller=ResidualController(saved,metadata,dino=dino,scheduler_index_mode=scheduler_index_mode,
-                    first_plan_recorder=first_plan_recorder)
+                    first_plan_recorder=first_plan_recorder,planning_stride=planning_stride)
             else:controller=NativeController(saved,metadata,dino=dino,scheduler_index_mode=scheduler_index_mode,
-                first_plan_recorder=first_plan_recorder)
+                first_plan_recorder=first_plan_recorder,planning_stride=planning_stride)
         else:
             controller = None if saved is None else HistoryController(saved, metadata, inference=inference)
     setup_wall_s = time.perf_counter()-trial_started
@@ -767,7 +768,11 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
             if movie:
                 movie.append(packet, tick)
             with lease.block():
-                actor = torch.cat((teacher['policy'].to(player.intr_reward_coef_embd.device),
+                policy_obs = (teacher['policy'] if actor_observation_provider is None
+                              else actor_observation_provider(packet))
+                if policy_obs.shape != (env.num_envs, 140) or not torch.isfinite(policy_obs).all():
+                    raise ValueError('Invalid explicit actor observation')
+                actor = torch.cat((policy_obs.to(player.intr_reward_coef_embd.device),
                                    player.intr_reward_coef_embd), -1)
                 # Expert shadow follows the actual observed student trajectory;
                 # it never executes and its RNG is outside the environment stream.
@@ -797,13 +802,13 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
                     command = controller.act(actor, packet, env._diagnostics())
                     if inference is not None:
                         torch.cuda.synchronize()
-                        timings.append(dict(tick=tick,wall_s=time.perf_counter()-planning_started,planning=tick%12==0))
+                        timings.append(dict(tick=tick,wall_s=time.perf_counter()-planning_started,planning=tick%planning_stride==0))
                     expected = player.model.norm_obs(actor)[:, :140]
                     actual = controller.model.actor_input(actor.to(controller.device))[:, :140].cpu()
                     actor_parity = max(actor_parity, float((expected-actual).abs().max()))
                 else:
                     command = native_policy_action(controller, packet, env._diagnostics)
-                if controller is not None and tick % 12 == 0 and (takeover_steps is None or tick < takeover_steps):
+                if controller is not None and tick % planning_stride == 0 and (takeover_steps is None or tick < takeover_steps):
                     plans.append(controller.plan[0].cpu().numpy())
                     if isinstance(controller, HistoryController): raw_plans.append(controller.raw_plan[0].numpy())
                 if takeover_steps is not None and tick >= takeover_steps:
@@ -907,7 +912,7 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
             native_subgoals=int(arrays['subgoals'].max()), native_alignment=bool(arrays['alignment'].any()),
             actor_normalization_max_error=actor_parity, environment_sha256=config_hash,
             checkpoint_sha256=sha256(checkpoint), action_exhausted=not any(reasons.values()),
-            simulation_step_hz=60, physics_hz=120, plan_hz=5 if saved is not None or replay_horizon is not None else 60)
+            simulation_step_hz=60, physics_hz=120, plan_hz=60/planning_stride if saved is not None else 5 if replay_horizon is not None else 60)
         if replay_horizon is not None:
             result['oracle']=dict(horizon=24,commit=12,open_loop=True,final_padding_executed=False)
         result.update(ever_complete_success=first_success_tick is not None,first_success_tick=first_success_tick,

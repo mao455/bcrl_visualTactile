@@ -52,7 +52,7 @@ def completed_pair(root, role):
     return dagger_policy_identity(saved, str(path))
 
 
-def prepare(root, output, count, seed, *, first_plan_forensics=False):
+def prepare(root, output, count, seed, *, first_plan_forensics=False, planning_stride=12):
     from visuotactile.narrow_data import direct_configuration
     if type(first_plan_forensics) is not bool:
         raise ValueError('First-plan forensics must be registered as a boolean')
@@ -62,6 +62,9 @@ def prepare(root, output, count, seed, *, first_plan_forensics=False):
         raise ValueError('Register a positive finite development population per role')
     session=read(root/'session.json')
     pairs={role:completed_pair(root,role) for role in ('A','B')}
+    import torch
+    from visuotactile.inference_planning import backend_planning_profile
+    profiles={role:backend_planning_profile(torch.load(pair['backend'],map_location='cpu',weights_only=False),planning_stride) for role,pair in pairs.items()}
     cases=[]
     for index in range(count):
         s=seed+index
@@ -77,6 +80,7 @@ def prepare(root, output, count, seed, *, first_plan_forensics=False):
         resource_root=str(root),source_commit=__import__('subprocess').check_output(['git','rev-parse','HEAD'],text=True).strip(),
         source_sha256={str(p):sha256(p) for folder in ['visuotactile','tools'] for p in sorted(Path(folder).rglob('*.py'))},
         inference_scheduler_index_mode='host',first_plan_forensics=first_plan_forensics,
+        planning_stride=planning_stride,inference_planning=profiles,
         test_used=False,cohort='registered development reset opportunities; same narrow domain; no exact hidden-state pairing claim',utc=time.time()))
 
 
@@ -117,7 +121,7 @@ def run(output):
             position=True,video=case.get('video',False),expert_checkpoint=session['expert_checkpoint'],
             expert_shadow=False,capture_dataset=plan['kind']=='takeover',dagger=case.get('dagger'),
             scheduler_index_mode=plan.get('inference_scheduler_index_mode','legacy'),
-            first_plan_forensics=plan.get('first_plan_forensics',False),
+            first_plan_forensics=plan.get('first_plan_forensics',False),planning_stride=plan.get('planning_stride',12),
             video_title=case['role']+' fresh every-frame complete student')
         timing=dict(total_seconds=time.perf_counter()-start,resource_wait_seconds=lease.wait_s-wait,
             nested_environment_components={k:totals[k]-before.get(k,0) for k in totals},

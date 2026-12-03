@@ -46,7 +46,7 @@ class CurrentFrame:
 
 class BatchedResidualController:
     def __init__(self, saved, metadata, dino, count, device='cuda:0', *, neural_batch=False,
-                 scheduler_index_mode='legacy', vision_microbatch=2, vision_tail_profile=None):
+                 scheduler_index_mode='legacy', vision_microbatch=2, vision_tail_profile=None, planning_stride=12):
         self.vision_microbatch = validate_vision_microbatch(vision_microbatch)
         self.vision_tail_profile = validate_vision_tail_profile(vision_tail_profile)
         self.vision_work = vision_lane_budget(0, self.vision_microbatch, vision_tail_profile=self.vision_tail_profile)
@@ -58,7 +58,8 @@ class BatchedResidualController:
         self.neural_batch = neural_batch
         self.count, self.dino, self.device = count, dino, torch.device(device)
         first = ResidualController(saved, metadata, dino=None, device=device,
-            scheduler_index_mode=scheduler_index_mode)
+            scheduler_index_mode=scheduler_index_mode,planning_stride=planning_stride)
+        self.planning_stride=first.planning_stride
         self.lanes = [first]
         for lane in range(1,count):
             controller = copy.copy(first)

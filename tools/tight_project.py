@@ -16,6 +16,7 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "sensor_expert": ("evaluate", "tools.tight_sensor_expert", []),
     'vitac_prepare': ('prepare', 'tools.vitacformer', ['prepare']),
     'vitac_check': ('prepare', 'tools.vitacformer', ['check']),
     'vitac_profile': ('prepare', 'tools.vitacformer', ['profile']),

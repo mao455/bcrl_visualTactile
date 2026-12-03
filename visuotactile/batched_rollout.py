@@ -154,7 +154,8 @@ def finish_lane(directory, case, pair, saved, rows, plans, reasons, initial, con
         reasons=reasons, steps=count, native_lift=bool(arrays['lifted'].any()),
         native_subgoals=int(arrays['subgoals'].max()), native_alignment=bool(arrays['alignment'].any()),
         checkpoint_sha256=pair['backend_sha256'], complete_student_policy=pair,
-        simulation_step_hz=60, physics_hz=120, plan_hz=5, residual_hz=60,
+        simulation_step_hz=60, physics_hz=120, plan_hz=60/getattr(controller,'planning_stride',12), residual_hz=60,
+        planning_stride=getattr(controller,'planning_stride',12), planning_calls=len(plans), backend_calls=count,
         action_control_mode='absolute_joint_position_target_rad', action_exhausted=False,
         ever_complete_success=bool(reasons['max_successes']), first_success_tick=count if reasons['max_successes'] else None,
         termination_tick=count, duration_sim_s=count/60., post_success_actions=0,
@@ -168,6 +169,16 @@ def finish_lane(directory, case, pair, saved, rows, plans, reasons, initial, con
         residual_diagnostics=residual_episode_metrics(arrays,output_contract=saved['configuration'].get('output_contract')),
         expert_shadow_computed=dagger is not None, expert_shadow_placeholder_zero=dagger is None)
     timing = controller.inference_metrics()
+    if hasattr(controller,'cadence_timing_rows'):
+        from .cadence_timing import summarize
+        timing_report=summarize(controller.cadence_timing_rows)
+        atomic_json(directory/'cadence_timing.json',timing_report)
+        result['cadence_timing']={k:v for k,v in timing_report.items() if k!='rows'}
+    if hasattr(controller,'batch_observed_counts'):
+        counts=controller.batch_observed_counts
+        expected=(count+controller.planning_stride-1)//controller.planning_stride
+        if counts['plans']!=len(plans) or len(plans)!=expected or counts['backend_updates']!=count:
+            raise ValueError('Observed planning/backend counts differ from registered cadence')
     if hasattr(controller,'comparison_timings'):
         from .vitac_controller import comparison_timing
         compared=comparison_timing(controller)
@@ -267,7 +278,7 @@ def run_wave(env, player, lease, output, cases, pair, saved, dino, plan, wave_in
         if saved['configuration'].get('execution_adapter'):
             metadata['execution_adapter']=saved['configuration']['execution_adapter']
         controller=controller_class(saved,metadata,dino,n,neural_batch=True,scheduler_index_mode='host',
-            vision_microbatch=batch['vision_microbatch'],**vision_options)
+            vision_microbatch=batch['vision_microbatch'],planning_stride=plan.get('planning_stride',12),**vision_options)
         active=[clearance(env,lane=i)['legal'] if i<len(cases) else False for i in range(n)]
         if render_guard is not None:
             illegal=[i for i in range(len(cases)) if not active[i]]
@@ -384,7 +395,7 @@ def run_wave(env, player, lease, output, cases, pair, saved, dino, plan, wave_in
                     elif pipeline is None:c.observe_execution(tr)
                     if observers:
                         observe_transition(observers[lane],tick,tr)
-                    if tick%12==0:plans[lane].append(c.plan[0].cpu().numpy().copy())
+                    if tick%getattr(controller.lanes[lane],'planning_stride',12)==0:plans[lane].append(c.plan[0].cpu().numpy().copy())
                     rows[lane].append(trace_row(c,tr,actor[lane:lane+1],expert[lane:lane+1]))
                     numeric=dict(obs={k:v for k,v in p.items() if torch.is_tensor(v) and k not in ('image','depth_m','depth_valid')},transition=tr)
                     t=time.perf_counter()

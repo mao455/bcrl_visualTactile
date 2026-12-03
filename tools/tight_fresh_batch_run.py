@@ -85,7 +85,7 @@ def append_training_rechecks(plan, collection, data, horizon):
 def prepare(root,output,*,lanes,count=8,seed=28142000,identities=None,delays=None,round_index=7,
             execution_backend=None,writer_bytes=512<<20,vision_microbatch=2,session_root=None,
             verification_workers=0,verification_max_pending=4,vision_tail_profile=None,inactive_render_profile=None,
-            capture_audit_memo=False,queued_gpu=False,grasp_evaluation_ticks=None,grasp_recheck_collection=None):
+            capture_audit_memo=False,queued_gpu=False,grasp_evaluation_ticks=None,grasp_recheck_collection=None,planning_stride=12):
     from visuotactile.models.native_vision import validate_vision_microbatch,validate_vision_tail_profile
     from visuotactile.async_recording import validate_verification_parameters
     vision_microbatch=validate_vision_microbatch(vision_microbatch)
@@ -109,13 +109,15 @@ def prepare(root,output,*,lanes,count=8,seed=28142000,identities=None,delays=Non
         if session_root is not None:
             raise ValueError('An independent resource session is supported for explicit training takeovers only')
         from tools.tight_fresh_rollouts import prepare as serial_prepare
-        serial_prepare(root,output,count,seed)
+        serial_prepare(root,output,count,seed,planning_stride=planning_stride)
     else:
         from tools.tight_fresh_stage_takeover import prepare as stage_prepare
         from visuotactile.takeover_trigger import CONTACT_HEIGHT_VERSION
         stage_prepare(root,output,identities,delays,round_index,seed+100000,
             trigger_version=CONTACT_HEIGHT_VERSION,session_root=session_root)
     plan=read(output/'plan.json');session=read(output/'session.json')
+    if identities is not None and planning_stride != 12:
+        raise ValueError('Nondefault cadence takeover requires its own registered learning contract')
     from visuotactile.visual_arithmetic import profile as arithmetic_profile
     plan['visual_arithmetic']=arithmetic_profile(vision_microbatch,tail)
     plan['record_sampler_rng']=True
@@ -383,7 +385,9 @@ def main():
     p.add_argument('--queued-gpu',action='store_true')
     p.add_argument('--grasp-evaluation-ticks',type=int)
     p.add_argument('--grasp-recheck-collection',type=Path)
+    p.add_argument('--planning-stride',type=int,choices=[12,6,3],default=None)
     a=p.parse_args()
+    if a.stage=='run' and a.planning_stride is not None:p.error('Register planning stride with prepare; run reads frozen plan')
     if a.stage=='run' and a.capture_audit_memo:p.error('run uses the registered capture-audit profile; flag requires prepare')
     from visuotactile.models.native_vision import EXACT_TAIL_PROFILE
     if a.stage=='run' and a.inactive_render_products:
@@ -406,7 +410,7 @@ def main():
             verification_workers=a.verification_workers,verification_max_pending=a.verification_max_pending,
             vision_tail_profile=EXACT_TAIL_PROFILE if a.vision_exact_tail else None,inactive_render_profile=inactive,
             capture_audit_memo=a.capture_audit_memo,queued_gpu=a.queued_gpu,grasp_evaluation_ticks=a.grasp_evaluation_ticks,
-            grasp_recheck_collection=a.grasp_recheck_collection)
+            grasp_recheck_collection=a.grasp_recheck_collection,planning_stride=12 if a.planning_stride is None else a.planning_stride)
 
 
 if __name__=='__main__':

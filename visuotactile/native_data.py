@@ -254,9 +254,11 @@ def residual_visual(model,memory,stamp):
 
 
 def remaining_target_plan(plan,cursor):
-    if plan.shape[-2:]!=(24,29) or not 0<=cursor<12:raise ValueError('H24/commit12 nominal cursor differs')
-    index=torch.arange(24,device=plan.device)+cursor
-    return plan[...,index.clamp_max(23),:],index<24
+    horizon=plan.shape[-2]
+    if horizon not in (12,24) or plan.shape[-1]!=29 or not 0<=cursor<12:
+        raise ValueError('Unsupported nominal horizon or cursor')
+    index=torch.arange(horizon,device=plan.device)+cursor
+    return plan[...,index.clamp_max(horizon-1),:],index<horizon
 
 
 def residual_batch(records,start,stop,device):
@@ -317,7 +319,7 @@ def supervision_mask_sha256(records,identities=None):
 
 
 @torch.no_grad()
-def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,cache_identity=None,transfer_mode='tick',scheduler_index_mode='legacy',offline_planning_profile=None,frozen_visual_io=None):
+def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,cache_identity=None,transfer_mode='tick',scheduler_index_mode='legacy',offline_planning_profile=None,frozen_visual_io=None,planning_cadence=None):
     """Replay every native observation and optionally batch independent plans.
 
     ``tick`` retains the historical implementation for measured comparisons.
@@ -330,14 +332,21 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
     """
     from .position_control import bounded_targets
     device=next(base.parameters()).device
+    from .inference_planning import validate_matched_cadence
+    cadence=validate_matched_cadence(planning_cadence,base.contract)
+    stride=12 if cadence is None else cadence['planning_stride']
+    horizon=base.horizon
     if transfer_mode not in ('tick','episode'):raise ValueError('Unknown residual cache transfer implementation')
     if scheduler_index_mode not in ('legacy','host'):raise ValueError('Unknown DDIM scheduler index implementation')
     if offline_planning_profile is not None:
         from .offline_planning import validate_profile,predict_contiguous
         validate_profile(offline_planning_profile)
+        if stride != 12:
+            raise ValueError('Offline anchor batching supports K12 only; use serial matched-cadence cache')
         if (transfer_mode!='episode' or scheduler_index_mode!='host' or base.group!='I-HistoryDP'
                 or base.modality!='G00' or base.horizon!=24 or base.contract.get('visual_stride')!=1):
             raise ValueError('Offline cache planning requires explicit episode/host H24 G00 every-tick history')
+    if cadence is None and horizon!=24: raise ValueError('Non-H24 caches require an explicit cadence contract')
     if base.training or any(p.requires_grad for p in base.parameters()):raise ValueError('Base must be completely frozen')
     binding={'base_checkpoint_sha256','statistics_sha256','data_sha256','residual_statistics_sha256'}
     if cache_identity is not None and 'visual_arithmetic_sha256' in cache_identity:binding.add('visual_arithmetic_sha256')
@@ -377,7 +386,7 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
             stamp=inputs['time'][tick].to(device)
             memory=base.observe(inputs['robot'][tick].to(device),stamp,tick,episode.frame(tick,device) if tick%base.contract.get('visual_stride',12)==0 else None,
                 memory,tactile=inputs['tactile'][tick].to(device) if base.modality=='G10' else None)
-            if tick%12==0:
+            if tick%stride==0:
                 if conditions is not None:
                     # Condition is a new tensor; no learned hidden state is
                     # reused across episodes/checkpoints. Recorded robot
@@ -393,15 +402,15 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
             if transfer_mode=='episode':features.append(visual)
             else:visual=visual.cpu()
             if transfer_mode=='tick':
-                remaining,valid=remaining_target_plan(plan,tick%12)
-                plans.append(remaining[0].cpu());masks.append(valid.cpu());commands.append(plan[0,tick%12].cpu());features.append(visual)
+                remaining,valid=remaining_target_plan(plan,tick%stride)
+                plans.append(remaining[0].cpu());masks.append(valid.cpu());commands.append(plan[0,tick%stride].cpu());features.append(visual)
         if tick%60==0:
-            if conditions is None:progress(tick=tick+1,plans=tick//12+1)
+            if conditions is None:progress(tick=tick+1,plans=tick//stride+1)
             else:progress(tick=tick+1,plans=0,conditions=len(conditions),phase='complete_history_replay')
     if conditions is not None:
         with lease.block():
             condition=torch.cat(conditions)
-            anchors=torch.arange(0,len(record['time']),12,device=device)
+            anchors=torch.arange(0,len(record['time']),stride,device=device)
             predicted=predict_contiguous(base,condition,anchors,configuration=offline_planning_profile,
                 check=getattr(lease,'check',None))
             predicted=bounded_targets(predicted.flatten(0,1),inputs['joint_limits']).reshape_as(predicted)
@@ -414,10 +423,10 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
         # selected by n, with the same repeated-final-row/valid-mask convention.
         with lease.block():
             compact=torch.stack(plans).cpu();visual=torch.stack(features).cpu()
-        rows=torch.arange(len(record['time']));ordinal=rows//12;cursor=rows%12
-        indices=cursor[:,None]+torch.arange(24)[None]
-        planned=compact[ordinal[:,None],indices.clamp_max(23)]
-        valid=indices<24;commands=compact[ordinal,cursor]
+        rows=torch.arange(len(record['time']));ordinal=rows//stride;cursor=rows%stride
+        indices=cursor[:,None]+torch.arange(horizon)[None]
+        planned=compact[ordinal[:,None],indices.clamp_max(horizon-1)]
+        valid=indices<horizon;commands=compact[ordinal,cursor]
     else:
         planned=torch.stack(plans);valid=torch.stack(masks);commands=torch.stack(commands);visual=torch.stack(features)
     result.update(plans=planned,plan_valid=valid,base=commands,
@@ -428,11 +437,12 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
     for key in ('supervision_mask','control_segment'):
         if key in record:result[key]=record[key].cpu()
     if cache_identity is not None:result['cache_identity']=dict(cache_identity)
+    if cadence is not None:result['planning_cadence']=cadence
     if offline_planning_profile is not None:result['cache_offline_planning_profile']=dict(offline_planning_profile)
     nominal=result['base'];n=len(nominal)
     if base.contract.get('supervision')=='q_reached' and 'clean_sample' not in record:
         raise ValueError('Actual-configuration nominal cache requires explicit reached labels')
-    result.update(plan_cursor=torch.arange(n)%12,
+    result.update(plan_cursor=torch.arange(n)%stride,
         previous_nominal=torch.cat((torch.zeros_like(nominal[:1]),nominal[:-1])),
         previous_nominal_valid=torch.arange(n)>0,
         nominal_supervision=base.contract.get('supervision','u_expert'),
