@@ -119,3 +119,9 @@ A完整学习owner1671.62秒，B1745.52秒，重叠墙钟1783.67秒（29分43.67
 18:40两owner已启动。前端初始完整轮实测A约59秒、B约43–46秒；计入前端、匹配缓存、后端60轮及保存，当前预计北京时间12月3日20:00–20:30完整学习结束，随后完整自主开发另计。该估计将由真实回执替代，不能称这轮训练已完成。原3–5小时为缓存恢复前保守估计。终测32家族仍未打开。
 
 复现准备：`python -m tools.ab_correction_learning recover-cache`、`prepare-learning --epochs 60`（仅在全新身份使用，现有身份不可重启）；实际执行为`python -m tools.tight_project train --job configs/experiments/ab_next_stage_20261203/correction_r01_A_e60_attempt01.json`与B对应配置。独立采集审计：`python -m tools.ab_correction_report`。全部使用项目.venv_isaacsim/bin/python。
+
+## 并行续训资源中断与完整状态恢复（18:48）
+
+18:45两前端在下一更新前同时触发既有4GiB显存保留检查，未发生OOM，两个attempt01均已回收。完整检查点A epoch4/update156，B epoch5/update195；另A26/B35更新只有中断部分轮载荷，保留原日志/载荷并在恢复日志中另存排除，不能累计进恢复模型年龄。恢复采用新correction_r01_A_e60_recovery01及B对应身份，固定60轮总预算不变。
+
+已有FullLease空闲CUDA allocator回收按新显式配置启用，在检查原4GiB阈值前仅释放未使用的缓存。新严格恢复守卫只允许已登记源清单和allocator策略变化，数据、前端结构、损失、学习率、采样、总更新预算逐项保持；原restore_training恢复raw/EMA/AdamW/RNG。10个实际检查点负例拒绝错误数据、学习率、预算、allocator和来源清单，已有allocator用例通过。新source清单变化仅4个恢复/编排/报告文件，具体SHA在runtime_restore.json。18:48两个训练已恢复更新，A已出现一次真实空闲缓存回收。此前预计20:00–20:30尚待恢复后稳定吞吐核实，未称完结。

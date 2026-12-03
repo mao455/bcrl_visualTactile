@@ -497,10 +497,17 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
     if (out/'last.pt').exists():
         old=torch.load(out/'last.pt',weights_only=False,map_location='cpu')
         if old['configuration']!=config:
-            if extension is None:raise ValueError('Attempt restore source/config changed; use explicit new continuation identity')
-            extension_crossing=True
-            audit=admit_dp_restore(old['configuration'],config,extension['roles'][role],out/'last.pt')
-            atomic_json(out/'extension_restore.json',dict(audit,epoch=old['epoch'],updates=old['updates']))
+            runtime_binding=root/'runtime_restore.json'
+            if runtime_binding.exists():
+                if extension is not None:raise ValueError('Runtime recovery cannot change a bounded learning schedule')
+                from visuotactile.training_resume import validate as validate_runtime_restore
+                audit=validate_runtime_restore(old['configuration'],config,read(runtime_binding),out/'last.pt')
+                atomic_json(out/'runtime_restore.json',dict(audit,epoch=old['epoch'],updates=old['updates']))
+            else:
+                if extension is None:raise ValueError('Attempt restore source/config changed; use explicit new continuation identity')
+                extension_crossing=True
+                audit=admit_dp_restore(old['configuration'],config,extension['roles'][role],out/'last.pt')
+                atomic_json(out/'extension_restore.json',dict(audit,epoch=old['epoch'],updates=old['updates']))
             atomic_json(out/'configuration.json',config)
         restore_training(old,model,averaged,opt,ema,generator,noise)
         if exposure_policy:
