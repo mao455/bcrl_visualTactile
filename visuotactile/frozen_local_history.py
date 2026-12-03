@@ -12,6 +12,7 @@ def configure(request,model,configuration):
  if request!=PROFILE:raise ValueError('Unknown frozen-state reuse contract')
  from .local_feedback_adapter import validate
  validate(getattr(model,'local_feedback_adapter_profile',None))
+ if getattr(model,'local_feedback_adapter_profile',{}).get('recurrent_hidden') is not None:raise ValueError('Learned local recurrent state requires current-parameter prefix replay; frozen-state reuse is invalid')
  if not getattr(model,'history_contract',None) or not hasattr(model,'sensor_geometry'):raise ValueError('Explicit frozen-core local architecture required')
  if any(p.requires_grad!=n.startswith('local_feedback_adapter.') for n,p in model.named_parameters()):raise ValueError('Recurrent or original readout parameters are trainable')
  if torch.count_nonzero(model.sensor_geometry.net[-1].weight) or torch.count_nonzero(model.sensor_geometry.net[-1].bias):raise ValueError('Expected zero frozen geometry embedding')

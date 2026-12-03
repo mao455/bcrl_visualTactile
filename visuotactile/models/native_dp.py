@@ -635,6 +635,12 @@ class TargetResidual(nn.Module):
             local_context,local_state=self.local_feedback_adapter.history_context(
                 normalized_geometry,valid,state.get('local_geometry_history'))
             next_state['local_geometry_history']=local_state
+        if getattr(self,'local_feedback_adapter_profile',{}).get('recurrent_hidden') is not None:
+            sensed=inputs['sensor_geometry']
+            normalized_geometry=((sensed-self.sensor_geometry.mean)/self.sensor_geometry.std).clamp(-10.,10.)
+            local_context,local_state=self.local_feedback_adapter.recurrent_context(
+                normalized_geometry,normalized,valid,state.get('local_geometry_recurrent'))
+            next_state['local_geometry_recurrent']=local_state
         if state_only:
             # The decoder/output head never feed the recurrent state. Recompute
             # all current-parameter sensor/history modules, then skip only the

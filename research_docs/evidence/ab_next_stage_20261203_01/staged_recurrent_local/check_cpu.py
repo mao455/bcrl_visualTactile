@@ -22,6 +22,15 @@ for role in 'AB':
   other=child.local_feedback_adapter.state_dict()[key]
   assert torch.equal(value,other[:,:197] if key=='net.0.weight' else other)
  assert not torch.count_nonzero(child.local_feedback_adapter.net[0].weight[:,197:]);assert sum(p.requires_grad for p in child.parameters())==10
+ recurrent=model_guard=module('visuotactile.staged_frozen_local_history',stage/'frozen_local_history.py')
+ import visuotactile.local_feedback_adapter as deployed_adapter
+ original_validate=deployed_adapter.validate
+ try:
+  deployed_adapter.validate=m.validate
+  try:recurrent.configure(recurrent.PROFILE,child,{})
+  except ValueError as error:assert 'requires current-parameter prefix replay' in str(error)
+  else:raise AssertionError('Learned state incorrectly accepted for frozen reuse')
+ finally:deployed_adapter.validate=original_validate
  geometry={x['identity']:x for x in read(ROOT/'sensor_geometry_reinitialize_r04_v1/complete.json')['episodes']};records=[]
  for identity in ['r04_A_291204100','r04_A_291204101']:
   record=torch.load(root/role/'backend'/role/'nominal'/(identity+'.pt'),map_location='cpu',weights_only=False);entry=geometry[identity];assert sha256(entry['cache'])==entry['cache_sha256']

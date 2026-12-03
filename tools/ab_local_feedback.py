@@ -42,24 +42,27 @@ def gate(root,role):
   with torch.no_grad():
    original,state=parent({k:x for k,x in inputs.items() if k!='sensor_geometry'});raw,new_state=model(inputs)
   def equal(a,b):return torch.equal(a,b) if isinstance(a,torch.Tensor) else a.keys()==b.keys() and all(equal(a[k],b[k]) for k in a)
-  core_state=lambda x:{k:v for k,v in x.items() if k!='local_geometry_history'}
+  core_state=lambda x:{k:v for k,v in x.items() if k not in ('local_geometry_history','local_geometry_recurrent')}
   assert torch.equal(raw,original) and equal(state,core_state(new_state))
   observed_gate=measured_gate(inputs['sensor_geometry'],v['local_feedback_adapter']);assert (observed_gate>0).any() and (observed_gate==0).any()
   frozen={k:x.detach().clone() for k,x in model.state_dict().items() if not k.startswith('local_feedback_adapter.')}
   optimizer=torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],lr=1e-4,weight_decay=1e-4)
   mask=record['supervision_mask'].to('cuda:0')[None];limits=record['limits'].to('cuda:0')[None,None];updates=[]
-  for step in range(2):
+  for step in range(4 if v['local_feedback_adapter'].get('recurrent_hidden') else 2):
    optimizer.zero_grad(set_to_none=True);raw,_=model(inputs)
    chain=model.compose_chain(record['base'].to('cuda:0')[None],raw,record['gate'].to('cuda:0')[None],limits,previous=inputs['robot'][...,58:87])
    loss=model.objective_components(chain['u_exec'],record['target'].to('cuda:0')[None],chain['delta'],mask,
     u_pre=chain['u_pre'],execution_bounds=chain['execution_bounds'])['total']
    assert torch.isfinite(loss);loss.backward();norm=torch.nn.utils.clip_grad_norm_(model.parameters(),1.)
-   assert torch.isfinite(norm) and norm>0;optimizer.step();updates.append(dict(update=step+1,loss=float(loss),gradient_norm=float(norm)))
+   assert torch.isfinite(norm) and norm>0
+   recurrent_gradient=float(model.local_feedback_adapter.recurrent.weight_hh.grad.norm()) if v['local_feedback_adapter'].get('recurrent_hidden') else None
+   optimizer.step();updates.append(dict(update=step+1,loss=float(loss),gradient_norm=float(norm),recurrent_gradient_norm=recurrent_gradient))
   assert all(torch.equal(value,model.state_dict()[key]) for key,value in frozen.items())
   with torch.no_grad():
-   updated,updated_state=model(inputs);assert torch.equal(updated[observed_gate==0],original[observed_gate==0]) and equal(new_state,updated_state)
+   updated,updated_state=model(inputs);assert torch.equal(updated[observed_gate==0],original[observed_gate==0]) and equal(core_state(new_state),core_state(updated_state))
+   if not v['local_feedback_adapter'].get('recurrent_hidden'):assert equal(new_state,updated_state)
    history_gpu_checks=None
-   if v['local_feedback_adapter'].get('history_lags') is not None:
+   if v['local_feedback_adapter'].get('history_lags') is not None or v['local_feedback_adapter'].get('recurrent_hidden') is not None:
     assert torch.count_nonzero(model.local_feedback_adapter.net[0].weight[:,197:])>0
     _,prefix_state=model(inputs,state_only=True);assert equal(prefix_state,updated_state)
     carried=None;predictions=[]
@@ -67,13 +70,20 @@ def gate(root,role):
      chunk=residual_batch([record],first,min(first+32,len(record['robot'])),'cuda:0')
      value,carried=model(chunk,carried);predictions.append(value)
     sequence=torch.cat(predictions,1)
-    assert equal(carried['local_geometry_history'],updated_state['local_geometry_history'])
+    recurrent=v['local_feedback_adapter'].get('recurrent_hidden') is not None
+    if recurrent:
+     assert updates[-1]['recurrent_gradient_norm']>0
+     assert not torch.equal(new_state['local_geometry_recurrent'],updated_state['local_geometry_recurrent'])
+     assert torch.allclose(carried['local_geometry_recurrent'],updated_state['local_geometry_recurrent'],atol=1e-6,rtol=0)
+     assert not v.get('frozen_local_history_reuse')
+    else:assert equal(carried['local_geometry_history'],updated_state['local_geometry_history'])
     full_chain=model.compose_chain(record['base'].to('cuda:0')[None],updated,record['gate'].to('cuda:0')[None],limits,previous=inputs['robot'][...,58:87])
     chunk_chain=model.compose_chain(record['base'].to('cuda:0')[None],sequence,record['gate'].to('cuda:0')[None],limits,previous=inputs['robot'][...,58:87])
     command_error=float((full_chain['u_exec']-chunk_chain['u_exec']).abs().max());assert command_error<=2e-6
     history_gpu_checks=dict(extra_history_weights_learned=True,prefix_only_full_state_exact=True,
-      chunk_history_exact=True,chunk_command_max_abs_rad=command_error,
-      raw_chunk_max_abs=float((sequence-updated).abs().max()),state_does_not_depend_on_local_parameters=True)
+      chunk_history_exact=not recurrent,chunk_command_max_abs_rad=command_error,
+      recurrent_state_max_abs=float((carried['local_geometry_recurrent']-updated_state['local_geometry_recurrent']).abs().max()) if recurrent else None,
+      raw_chunk_max_abs=float((sequence-updated).abs().max()),state_does_not_depend_on_local_parameters=not recurrent,current_parameter_prefix_replay_required=recurrent)
   near_change=float((updated-original)[observed_gate>0].abs().max());assert near_change>0
  del parent,model,inputs,original,updated,frozen,optimizer
  import gc
@@ -90,7 +100,7 @@ def gate(root,role):
  assert all(exact.values())
  atomic_json(root/'local_feedback_gate.json',dict(passed=True,utc=time.time(),role=role,actual_new_identity=identity,
   frames=len(record['robot']),inherited_all_tensors_exact=True,inherited_parameters_frozen=True,initial_raw_and_inherited_state_exact=True,
-  far_raw_and_all_recurrent_state_exact_after_updates=True,near_raw_max_change=near_change,
+  far_raw_and_inherited_recurrent_state_exact_after_updates=True,near_raw_max_change=near_change,
   temporary_updates=updates,formal_updates=0,no_gate_checkpoint_saved=True,serial_cache_errors=errors,serial_cache_exact=exact,
   history_gpu_checks=history_gpu_checks,
   recorded_suggestion_ticks=int(record.get('shadow_supervision_mask',torch.zeros_like(record['supervision_mask'])).sum()),

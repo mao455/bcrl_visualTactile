@@ -24,8 +24,13 @@ HISTORY_PROFILE=dict(CENTER_PROFILE,version='sensor_center_history_local_feedbac
  history_lags=[1,6,12],history='Normalized actually observed geometry at preceding native ticks, plus one presence flag per lag; episode reset only',
  inputs='current197 plus causal3x(geometry52,presence1)',history_parameters='none; fixed buffers only')
 
+RECURRENT_PROFILE=dict(CENTER_PROFILE,version='sensor_center_recurrent_local_feedback_adapter_v1',
+ recurrent_hidden=128,recurrent_inputs='current normalized geometry52 and normalized robot first87',
+ history='Trainable GRUCell advances every actual observation, including outside correction gate; full episode prefix recomputed with current parameters',
+ inputs='current197 plus current local recurrent128',recurrent_parameters='learned local adapter parameters only')
+
 def validate(value):
- if value not in (PROFILE,CENTER_PROFILE,HISTORY_PROFILE):raise ValueError('Unknown local feedback adapter profile')
+ if value not in (PROFILE,CENTER_PROFILE,HISTORY_PROFILE,RECURRENT_PROFILE):raise ValueError('Unknown local feedback adapter profile')
  return copy.deepcopy(value)
 
 
@@ -34,7 +39,7 @@ def measured_gate(geometry,profile=None):
  if geometry.shape[-1]!=52 or not torch.isfinite(geometry).all():
   raise ValueError('Expected finite observed geometry52')
  error=geometry[...,38:50].reshape(*geometry.shape[:-1],4,3)
- distance=(error.mean(-2).norm(dim=-1) if profile in (CENTER_PROFILE,HISTORY_PROFILE) else error.norm(dim=-1).amax(-1))
+ distance=(error.mean(-2).norm(dim=-1) if profile in (CENTER_PROFILE,HISTORY_PROFILE,RECURRENT_PROFILE) else error.norm(dim=-1).amax(-1))
  gate=((profile['outer_distance_m']-distance)/(profile['outer_distance_m']-profile['inner_distance_m'])).clamp(0.,1.)
  reliable=(geometry[...,50]<.5)&(geometry[...,51]<=profile['maximum_stale_ticks']/60.+1e-7)
  return torch.where(reliable,gate,0.)
@@ -50,6 +55,24 @@ class LocalFeedbackAdapter(nn.Module):
    with torch.no_grad():
     expanded.weight.zero_();expanded.weight[:,:197].copy_(previous.weight);expanded.bias.copy_(previous.bias)
    self.net[0]=expanded
+
+  if self.profile==RECURRENT_PROFILE:
+   previous=self.net[0];expanded=nn.Linear(325,256)
+   with torch.no_grad():
+    expanded.weight.zero_();expanded.weight[:,:197].copy_(previous.weight);expanded.bias.copy_(previous.bias)
+   self.net[0]=expanded
+   self.recurrent=nn.GRUCell(139,128)
+
+ def recurrent_context(self,normalized_geometry,normalized_robot,valid,state=None):
+  if self.profile!=RECURRENT_PROFILE:raise ValueError('Recurrent local profile required')
+  batch,steps,_=normalized_geometry.shape
+  hidden=normalized_geometry.new_zeros(batch,128) if state is None else state
+  if hidden.shape!=(batch,128) or valid.shape!=(batch,steps):raise ValueError('Recurrent local state shape differs')
+  rows=[]
+  for tick in range(steps):
+   x=torch.cat([normalized_geometry[:,tick],normalized_robot[:,tick,:87]],-1)
+   hidden=torch.where(valid[:,tick,None],self.recurrent(x,hidden),hidden);rows.append(hidden)
+  return torch.stack(rows,1),hidden
 
  def history_context(self,normalized_geometry,valid,state=None):
   if self.profile!=HISTORY_PROFILE:raise ValueError('No historical inputs in this adapter profile')
@@ -77,6 +100,9 @@ class LocalFeedbackAdapter(nn.Module):
   value=torch.cat((normalized_geometry,normalized_robot[...,:87],nominal,parent_raw.detach()),-1)
   if self.profile==HISTORY_PROFILE:
    if history_context is None or history_context.shape!=(*value.shape[:-1],159):raise ValueError('Actual causal geometry history required')
+   value=torch.cat([value,history_context],-1)
+  elif self.profile==RECURRENT_PROFILE:
+   if history_context is None or history_context.shape!=(*value.shape[:-1],128):raise ValueError('Actual causal recurrent geometry history required')
    value=torch.cat([value,history_context],-1)
   elif history_context is not None:raise ValueError('Unexpected history for current-only adapter')
   return self.net(value)*measured_gate(geometry,self.profile)[...,None]
