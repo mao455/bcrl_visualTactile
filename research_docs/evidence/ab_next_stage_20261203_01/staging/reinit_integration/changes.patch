@@ -1,0 +1,85 @@
+--- a/visuotactile/sensor_feedback.py
++++ b/visuotactile/sensor_feedback.py
+@@ -37,6 +37,8 @@
+         fusion='add to current learned feedback before recurrent memory and query',
+         allowed_inputs=['image','depth_valid','proprio','actuator_target_rad','episode_id','step_id'],
+         uses_expert=False, uses_truth=False)
++    if registration.get('estimator_extension') is not None:
++        result['estimator_extension']=registration['estimator_extension']
+     validate(result)
+     return result
+ 
+@@ -56,6 +58,9 @@
+             raise ValueError('Sensor estimator code changed: '+name)
+     for path,digest in value.get('asset_sha256',{}).items():
+         if sha256(path)!=digest:raise ValueError('Sensor CAD/FK asset changed: '+path)
++    if value.get('estimator_extension') is not None:
++        from .sensor_reinitialization import validate_extension
++        validate_extension(value['estimator_extension'])
+     return copy.deepcopy(value)
+ 
+ 
+@@ -125,6 +130,11 @@
+     def __init__(self, config, metadata, lane=0):
+         self.config=validate(config)
+         self.calibration=calibrated_metadata(read(config['calibration']),metadata,lane)
++        from .sensor_pose import RGBDTracker
++        self.tracker_factory=RGBDTracker
++        if config.get('estimator_extension') is not None:
++            from .sensor_reinitialization import ReinitializingTracker
++            self.tracker_factory=ReinitializingTracker
+         self.episode=None;self.next_tick=0;self.records=[]
+ 
+     def observe(self, *, image, depth_valid, proprio, actuator_target_rad, episode_id, step_id):
+@@ -133,7 +143,7 @@
+         start=time.perf_counter();tick=int(step_id);episode=int(episode_id)
+         if self.episode!=episode:
+             if tick!=0:raise ValueError('Geometry history must start at episode tick0')
+-            self.bridge=ActorBridge(self.calibration);self.tracker=RGBDTracker(self.calibration)
++            self.bridge=ActorBridge(self.calibration);self.tracker=self.tracker_factory(self.calibration)
+             self.episode=episode;self.next_tick=0;self.records=[]
+         if tick!=self.next_tick:raise ValueError('Skipped or duplicate geometry observation')
+         b=self.bridge;g=b.robot_geometry(proprio)
+--- a/visuotactile/sensor_reinitialization.py
++++ b/visuotactile/sensor_reinitialization.py
+@@ -0,0 +1,40 @@
++"""Offline candidate: reacquire long-lost CAD poses from current sensor points."""
++import time
++import numpy as np
++from visuotactile.sensor_pose import RGBDTracker
++from visuotactile.sensor_expert_bridge import matrix_pose
++
++class ReinitializingTracker(RGBDTracker):
++    def __init__(self,calibration):
++        super().__init__(calibration);self.last_attempt=-100000;self.reinitializations=[]
++    def update(self,images,valid,poses,geometry,tick):
++        start=time.perf_counter();obj,hole,quality=super().update(images,valid,poses,geometry,tick)
++        if quality['lost'] and quality['stale_ticks']>=5 and tick-self.last_attempt>=12 and quality['red_points']>=40:
++            self.last_attempt=tick
++            red,_,_=self.clouds(images,valid,poses)
++            candidate,score,p90=self.initialize_object(red)
++            accepted=bool(np.isfinite(candidate).all() and np.sqrt(score)<.004 and p90<.006)
++            self.reinitializations.append(dict(tick=tick,accepted=accepted,surface_rmse_m=float(np.sqrt(score)),surface_p90_m=p90))
++            if accepted:
++                self.object=candidate;self.last_valid_tick=tick;obj=matrix_pose(candidate)
++                quality.update(lost=False,stale_ticks=0,surface_rmse_m=float(np.sqrt(score)),surface_p90_m=p90,reinitialized=True)
++        quality['fit_s']=time.perf_counter()-start
++        return obj,hole,quality
++
++
++def validate_extension(value):
++    from .compact import sha256
++    from pathlib import Path
++    expected=dict(version='current_sensor_lost5_reinitialize12_v1',stale_trigger=5,
++        minimum_interval=12,minimum_red_points=40,maximum_rmse_m=.004,maximum_p90_m=.006)
++    if any(value.get(k)!=v for k,v in expected.items()) or set(value)!=set(expected)|{'source','source_sha256'}:
++        raise ValueError('Unknown sensor reinitialization profile')
++    # The registered candidate source contains exactly this tracker class. Runtime
++    # validation binds its class body separately from the installation helpers.
++    import inspect,hashlib
++    registered=Path(value['source'])
++    if sha256(registered)!=value['source_sha256']:
++        raise ValueError('Registered estimator source changed')
++    if inspect.getsource(ReinitializingTracker) not in registered.read_text():
++        raise ValueError('Runtime tracker differs from registered candidate')
++    return dict(value)
