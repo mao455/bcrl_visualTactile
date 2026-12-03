@@ -1,0 +1,101 @@
+{
+  "version": "full_trajectory_batch_learning_v1",
+  "full_trajectory_batch": {
+    "version": "full_trajectory_batch_v1",
+    "batch_size": 2,
+    "grouping": "adjacent_registered_deck_visits",
+    "tail_policy": "keep_singleton",
+    "loss_reduction": "mean_per_trajectory_in_actual_batch",
+    "optimizer_steps": "one_per_batch",
+    "ema_steps": "one_per_optimizer_step",
+    "learning_rate": "unchanged_no_automatic_scaling",
+    "geometry": "original_selection_per_visit",
+    "noise": "original_randn_then_randint_per_visit",
+    "history": "independent_complete_real_prefix"
+  },
+  "epoch": 60,
+  "batch_index": 39,
+  "updates": 2340,
+  "visits_seen": 4680,
+  "visits": [
+    {
+      "episode": "r04_B_layout10_train_28817018_phase_near",
+      "anchors": 10,
+      "target_ticks": 105,
+      "visual_frames": 256,
+      "parts": {
+        "base": 0.00032932322937995195,
+        "position": 3.0844971661281306e-06,
+        "rotation": 2.912267154897563e-05
+      },
+      "loss": 0.00033122630953503096,
+      "loss_weight": 0.5,
+      "geometry": null,
+      "frozen_visual_io": {
+        "profile": {
+          "version": "frozen_visual_mapped_current_v3",
+          "torch_load_mmap": true,
+          "lifetime": "current_episode_or_current_B2_visits_only",
+          "learned_state_cache": false
+        },
+        "identity": "r04_B_layout10_train_28817018_phase_near",
+        "tensor_load_s": 0.0003527959997882135,
+        "file_bytes": 341518007,
+        "loaded_storage_bytes": 341515008,
+        "extra_clone_bytes": 0,
+        "scope": "Mapped storage extent, NOT resident/private allocated RAM; pages fault during consumption"
+      },
+      "episode_index": 77,
+      "episode_visit": 60
+    },
+    {
+      "episode": "r02_B_layout10_train_28817005_contact_height_only_d0",
+      "anchors": 9,
+      "target_ticks": 104,
+      "visual_frames": 239,
+      "parts": {
+        "base": 0.00041520525701344013,
+        "position": 2.7827845769934356e-06,
+        "rotation": 7.329168147407472e-05
+      },
+      "loss": 0.0004183301954768483,
+      "loss_weight": 0.5,
+      "geometry": null,
+      "frozen_visual_io": {
+        "profile": {
+          "version": "frozen_visual_mapped_current_v3",
+          "torch_load_mmap": true,
+          "lifetime": "current_episode_or_current_B2_visits_only",
+          "learned_state_cache": false
+        },
+        "identity": "r02_B_layout10_train_28817005_contact_height_only_d0",
+        "tensor_load_s": 0.00020001400116598234,
+        "file_bytes": 318839599,
+        "loaded_storage_bytes": 318836277,
+        "extra_clone_bytes": 0,
+        "scope": "Mapped storage extent, NOT resident/private allocated RAM; pages fault during consumption"
+      },
+      "episode_index": 78,
+      "episode_visit": 60
+    }
+  ],
+  "episodes_per_epoch": 78,
+  "optimizer_updates_per_epoch": 39,
+  "loss": 0.0003747782320715487,
+  "gradient_norm": 0.054474636912345886,
+  "anchors_seen": 91920,
+  "target_ticks": 1066380,
+  "visual_frames": 495,
+  "deck_sha256": "7096cde63712b58d62a0c8c2d47641be019d438c044750bbcdb672046fb6ee96",
+  "seconds": 0.28578501800075173,
+  "utc": 1796304815.4812617,
+  "frozen_input_wait_s": 0.0012992830015718937,
+  "update_host_s": 0.27717192099953536,
+  "process_io": {
+    "minor_faults": 10082,
+    "major_faults": 0,
+    "read_bytes": 0,
+    "rchar": 400530,
+    "syscr": 48
+  }
+}

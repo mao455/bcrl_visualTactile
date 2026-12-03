@@ -40,7 +40,13 @@ for role in 'AB':
   p=root/role/'backend'/role/'training/progress.json'
   if p.exists():
    record['rear_progress']=read(p)
-   record['estimated_remaining_s']=max(0,record['rear_progress'].get('remaining_seconds_estimate',0))+30
+   if record['rear_progress'].get('update',0)>=512:
+    record['estimated_remaining_s']=max(0,record['rear_progress'].get('remaining_seconds_estimate',0))+30
+    record['current_estimate_basis']='Observed rear exposure after at least512 updates, plus30s closure reserve'
+   else:
+    old_rear=read(old/role/'backend'/role/'training/finished.json')['wall_s']
+    record['estimated_remaining_s']=max(0,old_rear-(now-status['utc']))+30
+    record['current_estimate_basis']='Rear warmup: prior same-data60-epoch wall time until512 actual updates'
  if record['complete']:record['estimated_remaining_s']=0
  if record['failed']:record.pop('estimated_remaining_s',None)
  rows.append(record)

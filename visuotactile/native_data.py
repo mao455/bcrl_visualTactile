@@ -348,11 +348,11 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
     if offline_planning_profile is not None:
         from .offline_planning import validate_profile,predict_contiguous
         validate_profile(offline_planning_profile)
-        if stride != 12:
-            raise ValueError('Offline anchor batching supports K12 only; use serial matched-cadence cache')
+        if offline_planning_profile['planning_interval_ticks']!=stride or offline_planning_profile['noise_draw_shape']!=[1,horizon,29]:
+            raise ValueError('Offline episode/host anchor profile H/K mismatch; historical profile supports H24/K12 only')
         if (transfer_mode!='episode' or scheduler_index_mode!='host' or base.group!='I-HistoryDP'
-                or base.modality!='G00' or base.horizon!=24 or base.contract.get('visual_stride')!=1):
-            raise ValueError('Offline cache planning requires explicit episode/host H24 G00 every-tick history')
+                or base.modality!='G00' or base.contract.get('visual_stride')!=1):
+            raise ValueError('Offline cache planning requires explicit episode/host G00 every-tick history')
     if cadence is None and horizon!=24: raise ValueError('Non-H24 caches require an explicit cadence contract')
     if base.training or any(p.requires_grad for p in base.parameters()):raise ValueError('Base must be completely frozen')
     binding={'base_checkpoint_sha256','statistics_sha256','data_sha256','residual_statistics_sha256'}
