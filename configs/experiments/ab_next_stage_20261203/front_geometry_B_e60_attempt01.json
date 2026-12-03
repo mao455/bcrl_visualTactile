@@ -1,0 +1,65 @@
+{
+  "version": "tight_project_job_v1",
+  "operation": "train",
+  "resource_root": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01",
+  "stages": [
+    {
+      "entry": "frontend",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01",
+        "--role",
+        "B",
+        "--epochs",
+        "60",
+        "--full-trajectory-batch"
+      ]
+    },
+    {
+      "entry": "ab_correction_finalize",
+      "args": [
+        "finalize",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01",
+        "--role",
+        "B",
+        "--epochs",
+        "60"
+      ]
+    },
+    {
+      "entry": "backend_prepare",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01",
+        "--role",
+        "B",
+        "--epochs",
+        "60",
+        "--continue-rear",
+        "--planning-stride",
+        "3",
+        "--frozen-visual-io-json",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01/frozen_visual_io.json"
+      ]
+    },
+    {
+      "entry": "backend_cache",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01/B/backend"
+      ]
+    },
+    {
+      "entry": "backend_train",
+      "args": [
+        "--job",
+        "state",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01/B/backend/B",
+        "--output",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/front_geometry_B_e60_attempt01/B/backend/B/training"
+      ]
+    }
+  ]
+}

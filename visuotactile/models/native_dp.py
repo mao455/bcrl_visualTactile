@@ -276,7 +276,10 @@ def encode_segment(model, episode, start, stop):
             touch = record['tactile'][tick].to(device) if model.modality == 'G10' else None
             memory = model.observe(robot, stamp, tick, frame, memory, tactile=touch)
             if tick >= start and tick % 12 == 0:
-                conditions.append(model.condition(memory, stamp))
+                from ..frontend_sensor import fuse
+                geometry=record.get('sensor_geometry')
+                conditions.append(fuse(model,model.condition(memory, stamp),
+                    None if geometry is None else geometry[tick:tick+1]))
                 anchors.append(tick)
     return torch.cat(conditions), torch.tensor(anchors), memory
 
@@ -310,6 +313,11 @@ def load_policy(payload, device='cpu', ema=True):
         # Strict state loading below requires all trained head weights. This
         # initializer is isolated from policy RNG and never used for execution.
         model.visual_pose_head=VisualPoseHead(seed=0).to(device)
+    sensor=payload.get('configuration',{}).get('frontend_sensor_geometry')
+    if sensor is not None:
+        if payload.get('updates',0)<1:raise ValueError('Geometry-conditioned frontend requires actual training')
+        from ..frontend_sensor import install
+        install(model,sensor)
     model.load_state_dict(payload['ema'] if ema else payload['model'])
     return model.eval()
 

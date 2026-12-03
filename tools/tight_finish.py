@@ -1658,6 +1658,9 @@ def residual_cache(root, *, acceptance=False):
                 if model is None:
                     saved=torch.load(base['checkpoint'],map_location='cpu',weights_only=False)
                     with lease.block():model=load_policy(saved,'cuda:0').requires_grad_(False).eval()
+                    if hasattr(model,'frontend_geometry'):
+                        from visuotactile.frontend_sensor import attach
+                        attach(records,data,model.frontend_geometry_profile)
                     del saved
                 visual_path=root/'state_data/perception'/(identity+'.pt')
                 require(sha(visual_path)==visual_index['entries'][identity]['sha256'],'Frozen DINO cache differs')

@@ -196,6 +196,14 @@ class GPUBatchedResidualController(BatchedResidualController):
             frame_valid.append(torch.stack([torch.zeros_like(p['camera_valid'][i])]*pad+[f[2] for f in m.frames]))
         visual = read_batch(model.vision,torch.stack(frame_tokens),torch.stack(frame_ages),torch.stack(frame_valid))
         for c,t in zip(controllers,measured):c.timings.finish(t)
+        estimated_front=None
+        if hasattr(model,'frontend_geometry'):
+            observed=[]
+            for lane,b,tick in zip(ids,bases,clocks):
+                measured_front=b.timings.begin('frontend_sensor_geometry',tick)
+                observed.append(torch.from_numpy(b.frontend_sensor.packet(packet,lane)))
+                b.timings.finish(measured_front)
+            estimated_front=torch.stack(observed).to(device)
         replanners=[i for i,tick in enumerate(clocks) if tick%self.planning_stride==0]
         if replanners:
             planning_timers=[controllers[i].timings.begin('ddim_plan',clocks[i]) for i in replanners]
@@ -206,6 +214,9 @@ class GPUBatchedResidualController(BatchedResidualController):
                 rows.append(torch.stack([torch.zeros(180,device=device)]*(13-len(history))+history).flatten())
             condition=model.condition_projection(torch.cat((model.robot_encoder(torch.stack(rows)),
                 visual[replanners],native_state[replanners],visual_state[replanners]),-1))
+            if estimated_front is not None:
+                from .frontend_sensor import fuse
+                condition=fuse(model,condition,estimated_front[replanners])
             prediction=model.predict(condition,[bases[i].generator for i in replanners],scheduler_index_mode='host')
             for j,i in enumerate(replanners):
                 bases[i].last_condition=condition[j:j+1]; bases[i].plan=prediction[j:j+1]

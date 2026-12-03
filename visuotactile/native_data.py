@@ -394,14 +394,17 @@ def cache_residual_episode(base,record,entry,lease,*,progress=lambda **kw:None,c
             memory=base.observe(inputs['robot'][tick].to(device),stamp,tick,episode.frame(tick,device) if tick%base.contract.get('visual_stride',12)==0 else None,
                 memory,tactile=inputs['tactile'][tick].to(device) if base.modality=='G10' else None)
             if tick%stride==0:
+                from .frontend_sensor import fuse
+                geometry=record.get('sensor_geometry')
+                condition=fuse(base,base.condition(memory,stamp),None if geometry is None else geometry[tick:tick+1])
                 if conditions is not None:
                     # Condition is a new tensor; no learned hidden state is
                     # reused across episodes/checkpoints. Recorded robot
                     # histories never receive these future nominal plans.
-                    conditions.append(base.condition(memory,stamp))
+                    conditions.append(condition)
                 else:
                     sampling={} if scheduler_index_mode=='legacy' else dict(scheduler_index_mode=scheduler_index_mode)
-                    plan=base.predict(base.condition(memory,stamp),generator,**sampling)
+                    plan=base.predict(condition,generator,**sampling)
                     plan=bounded_targets(plan[0],inputs['joint_limits'].to(device))[None]
                     if transfer_mode=='episode':plans.append(plan[0])
             if tick%base.contract.get('visual_stride',12)==0:

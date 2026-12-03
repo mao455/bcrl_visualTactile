@@ -71,6 +71,9 @@ class BatchedResidualController:
         for lane, controller in enumerate(self.lanes):
             controller.base.limits = torch.tensor(metadata['joint_limits_rad'][lane])
             controller.base.dino = CurrentFrame()
+            if hasattr(controller.model,'frontend_geometry'):
+                from .sensor_feedback import OnlineGeometry
+                controller.base.frontend_sensor=OnlineGeometry(controller.model.frontend_geometry_profile['sensor'],metadata,lane)
             if saved['configuration'].get('sensor_geometry') is not None:
                 from .sensor_feedback import OnlineGeometry
                 controller.sensor_geometry=OnlineGeometry(saved['configuration']['sensor_geometry'],metadata,lane)

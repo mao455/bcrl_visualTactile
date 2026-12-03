@@ -110,6 +110,9 @@ def encode_dense(model,record,*,episode=None,start=0,stop=None,return_visual=Fal
     rows=torch.where(rvalid[...,None],rows,0.).flatten(1)
     readout=causal_visual_readouts(model.vision,tokens,time,ct,cv,anchors)
     condition=model.condition_projection(torch.cat((model.robot_encoder(rows),readout,native[anchors],visual[anchors]),-1))
+    if hasattr(model,'frontend_geometry'):
+        from .frontend_sensor import fuse
+        condition=fuse(model,condition,record['sensor_geometry'].to(device)[anchors])
     if return_visual:
         ticks=torch.arange(start,stop,device=device)
         visual_readout=causal_visual_readouts(model.vision,tokens,time,ct,cv,ticks,batch_size=32)

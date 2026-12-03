@@ -67,6 +67,9 @@ class NativeController:
         self.planning_stride = validate_planning_stride(planning_stride, self.model.contract)
         self.plan_count = 0
         self.device, self.dino = torch.device(device), dino
+        if hasattr(self.model,'frontend_geometry'):
+            from .sensor_feedback import OnlineGeometry
+            self.frontend_sensor=OnlineGeometry(self.model.frontend_geometry_profile['sensor'],metadata)
         self.first_plan_recorder = first_plan_recorder
         if first_plan_recorder is not None and (self.model.group!='I-HistoryDP'
                 or self.model.modality!='G00' or self.model.contract.get('visual_stride')!=1):
@@ -147,8 +150,14 @@ class NativeController:
         history_measured = self.timings.begin('learned_visual_and_history',step)
         self.memory = self.model.observe(robot.to(self.device), stamp.to(self.device), step, frame, self.memory,tactile=touch)
         self.timings.finish(history_measured)
+        estimated=None
+        if hasattr(self,'frontend_sensor'):
+            sensor_timer=self.timings.begin('frontend_sensor_geometry',step)
+            estimated=torch.from_numpy(self.frontend_sensor.packet(packet))[None]
+            self.timings.finish(sensor_timer)
         if step % self.planning_stride == 0:
-            self.last_condition = self.model.condition(self.memory, stamp.to(self.device))
+            from .frontend_sensor import fuse
+            self.last_condition = fuse(self.model,self.model.condition(self.memory, stamp.to(self.device)),estimated)
         if step==0 and self.first_plan_recorder is not None:
             self.first_plan_recorder.before_sampling(episode,step,dict(
                 rgb_input=rgb,depth_input=packet['image'][0,:,3:],depth_valid_input=packet['depth_valid'][0],
@@ -195,8 +204,13 @@ class NativeController:
 
     def inference_metrics(self):
         from .inference_planning import planning_profile
-        return dict(self.timings.report(), inference_planning=planning_profile(self.model.contract,self.planning_stride),
+        result=dict(self.timings.report(), inference_planning=planning_profile(self.model.contract,self.planning_stride),
                     observed_counts=dict(control_ticks=self.next_step,plans=self.plan_count))
+        if hasattr(self,'frontend_sensor'):
+            result['frontend_sensor_geometry']=dict(profile=self.model.frontend_geometry_profile,
+                calibration=self.frontend_sensor.calibration,rows=self.frontend_sensor.records,
+                scope='Actual current RGB-D/FK estimates entering the learned diffusion condition; no truth or expert input')
+        return result
 
     def observe_execution(self, transition):
         if self.position_mode:

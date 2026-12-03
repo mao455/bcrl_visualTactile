@@ -94,6 +94,9 @@ def encode_trajectories(model, records, episodes, *, selected_anchors=None):
             part['ct'], part['cv'], anchors)
         condition = model.condition_projection(torch.cat((model.robot_encoder(rows),
             readout, torch.cat(part['native'])[anchors], torch.cat(part['visual'])[anchors]), -1))
+        if hasattr(model,'frontend_geometry'):
+            from .frontend_sensor import fuse
+            condition=fuse(model,condition,records[lane]['sensor_geometry'].to(device)[anchors])
         results.append((condition, anchors))
     return results
 

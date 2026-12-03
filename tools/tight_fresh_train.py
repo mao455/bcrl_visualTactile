@@ -30,6 +30,8 @@ def inputs(root,role):
     if continuation.exists():
         from visuotactile.target_windows import with_target_window
         records=with_target_window(records,read(continuation).get('target_window_contract'))
+    from visuotactile.frontend_sensor import load as load_front_sensor,attach as attach_front_sensor
+    attach_front_sensor(records,data,load_front_sensor(root))
     return data_root,data,records,torch.load(data_root/'statistics.pt',weights_only=False,map_location='cpu')
 
 
@@ -346,6 +348,9 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
     if batch_profile:
         from visuotactile.trajectory_training import reject_incompatible
         reject_incompatible(root,role,pairing=pairing,io_config=io_config,auxiliary=auxiliary)
+    from visuotactile.frontend_sensor import load as load_front_sensor,install as install_front_sensor
+    front_sensor=load_front_sensor(root)
+    if front_sensor is not None and auxiliary is not None:raise ValueError('Separate geometry-input and auxiliary-loss experiments')
     pose_contexts=pose_reports=None;pose_exposure=empty_exposure() if auxiliary else None
     with lease.block():
         dr,data,records,stats=inputs(root,role)
@@ -367,6 +372,8 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
             if sha256(path)!=continuation['sha256'] or sha256(dr/'statistics.pt')!=continuation['statistics_sha256']:
                 raise ValueError('Frozen frontend continuation or affine changed')
             source=torch.load(path,map_location='cpu',weights_only=False)
+            if source.get('configuration',{}).get('frontend_sensor_geometry') is not None:
+                raise ValueError('This experiment initializes a new geometry branch from the registered nongeometry parent')
             if transdex is not None:
                 from visuotactile.transdex_models import copy_compatible
                 expected = dict(model.contract)
@@ -386,6 +393,11 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
             pose_contexts,pose_reports=prepare_pose_contexts(data,records)
             atomic_json(out/'visual_auxiliary_labels.json',dict(spec=auxiliary,episodes=pose_reports,
                 scope='Current loss-only pose targets; original legal action masks are unchanged'))
+        if front_sensor is not None:
+            install_front_sensor(model,front_sensor)
+            atomic_json(out/'frontend_sensor_initialization.json',dict(profile=front_sensor,
+                zero_initial_delta=bool(model.frontend_geometry.net[-1].weight.count_nonzero()==0 and model.frontend_geometry.net[-1].bias.count_nonzero()==0),
+                original_parameters_loaded_before_install=True,teacher_used=False))
         averaged=copy.deepcopy(model).eval().requires_grad_(False);ema=EMAModel(averaged,power=.75)
         learning_rate=continuation['learning_rate'] if continuation else 1e-4
         opt=torch.optim.AdamW(optimizer_groups(model) if auxiliary else model.parameters(),
@@ -416,6 +428,7 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
     if visit_profile:
         config.update(training_sampling=visit_profile,training_sampling_sha256=sha256(root/'training_sampling.json'),
             exposure='Full real history once per visit; random legal starts with original anchor-count budget; actual visits, optimizer/EMA updates and distinct times recorded separately.')
+    if front_sensor is not None:config['frontend_sensor_geometry']=front_sensor
     if recurrent_execution is not None:config['recurrent_execution']=recurrent_execution
     if transdex is not None:
         config.update(perception_encoder=transdex, dino_used_by_C=False,
