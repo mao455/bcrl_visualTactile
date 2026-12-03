@@ -16,6 +16,8 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "h12_check": ("train", "tools.ab_h12", ["check"]),
+    "h12_finalize_frontend": ("train", "tools.ab_h12", ["finalize"]),
     "sensor_expert": ("evaluate", "tools.tight_sensor_expert", []),
     'C_frontend': ('train', 'tools.transdex_c', ['frontend']),
     'C_finalize_backend': ('train', 'tools.transdex_c', ['finalize-backend']),

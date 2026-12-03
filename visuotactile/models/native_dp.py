@@ -97,7 +97,7 @@ class NativePolicy(nn.Module):
         if group not in GROUPS:
             raise ValueError('Unknown native policy group')
         self.group = group
-        if horizon not in (24,32,64):
+        if horizon not in (12,24,32,64):
             raise ValueError('Unsupported prediction horizon')
         self.horizon = horizon
         if prediction_type not in ('sample', 'epsilon'):
@@ -292,7 +292,9 @@ def load_policy(payload, device='cpu', ema=True):
             raise ValueError('Update-zero policy requires a trained hash-bound continuation source')
     from ..position_control import image_contract, continuous_image_contract, visual_auxiliary_image_contract
     from ..visual_pose_aux import ROUTES, VisualPoseHead
-    continuous=[continuous_image_contract(s) for s in ('u_expert','q_reached')]
+    continuous=[continuous_image_contract(s,h) for s in ('u_expert','q_reached') for h in (24,12)]
+    if stored in continuous and stored.get('horizon') == 12 and payload.get('updates',0) < 1:
+        raise ValueError('H12 initialization must be trained before deployment')
     auxiliary=[visual_auxiliary_image_contract(s,r) for s in ('u_expert','q_reached') for r in ROUTES]
     continuous += auxiliary
     allowed=[CONTRACT]+[image_contract(g,h) for g in ('I-OfficialDP','I-HistoryDP') for h in (24,32)]
@@ -511,7 +513,7 @@ class TargetResidual(nn.Module):
                   'plan_valid', 'plan_cursor', 'previous_nominal',
                   'previous_nominal_valid', 'valid'}
 
-    def __init__(self, statistics, scales, *, execution_adapter=None, loss_contract=None, history_contract=None, output_contract=None):
+    def __init__(self, statistics, scales, *, execution_adapter=None, loss_contract=None, history_contract=None, output_contract=None, horizon=24):
         super().__init__()
         from ..position_control import validate_execution_adapter
         self.execution_adapter = validate_execution_adapter(execution_adapter)
@@ -528,7 +530,9 @@ class TargetResidual(nn.Module):
         self.feedback = mlp(64*3+30, self.width)
         self.memory = nn.GRUCell(self.width, self.width)
         self.intent = nn.Linear(29, self.width)
-        self.plan_position = nn.Embedding(24, self.width)
+        if horizon not in (12,24): raise ValueError('Expected a trained H12 or H24 plan')
+        self.horizon = horizon
+        self.plan_position = nn.Embedding(horizon, self.width)
         self.plan_cursor = nn.Embedding(12, self.width)
         self.history_position = nn.Embedding(self.history_ticks, self.width)
         self.token_type = nn.Embedding(3, self.width)
@@ -548,7 +552,7 @@ class TargetResidual(nn.Module):
     def architecture(self):
         return dict(version=self.version, transformer='decoder_cross_attention', layers=2,
             width=self.width, heads=4, feedforward=256, dropout=0.,
-            plan_tokens=24, past_feedback_tokens=self.history_ticks,
+            plan_tokens=self.horizon, past_feedback_tokens=self.history_ticks,
             persistent_memory='visual64, tactile64 with per-finger32 at120Hz, motion64, feedback128; episode reset only',
             previous_nominal='separate previous-tick base prediction in radians',
             direct_frozen_visual_bypass=True, control_hz=60,
@@ -568,8 +572,8 @@ class TargetResidual(nn.Module):
             raise ValueError('Expected nonempty B,T,178 causal robot observations')
         if cursor.shape != valid.shape or cursor.is_floating_point() or ((cursor < 0) | (cursor >= 12)).any():
             raise ValueError('Expected explicit H24/commit12 integer plan cursor')
-        if inputs['plans'].shape != (batch, steps, 24, 29) or inputs['plan_valid'].shape != (batch, steps, 24):
-            raise ValueError('Expected current remaining H24 plan and validity mask')
+        if inputs['plans'].shape != (batch, steps, self.horizon, 29) or inputs['plan_valid'].shape != (batch, steps, self.horizon):
+            raise ValueError('Remaining plan shape differs from trained horizon')
         if inputs['previous_nominal'].shape != (batch, steps, 29) or inputs['previous_nominal_valid'].shape != valid.shape:
             raise ValueError('Previous nominal must have its own value and validity')
         if not inputs['plan_valid'][valid].any(-1).all():
@@ -618,13 +622,13 @@ class TargetResidual(nn.Module):
             # unused plan/query readout during a causal prefix replay.
             return None, next_state
         plan = inputs['plans'].detach()*self.action_scale+self.action_offset
-        positions = (torch.arange(24, device=robot.device)[None, None]+cursor[..., None]).clamp_max(23)
+        positions = (torch.arange(self.horizon, device=robot.device)[None, None]+cursor[..., None]).clamp_max(self.horizon-1)
         plan_tokens = self.intent(plan)+self.plan_position(positions)+self.token_type.weight[0]
         history_tokens = torch.stack(histories, 1)+self.history_position.weight+self.token_type.weight[1]
         summary_tokens = torch.stack(summaries, 1)[:, :, None]+self.token_type.weight[2]
-        tokens = torch.cat((plan_tokens, history_tokens, summary_tokens), 2).reshape(batch*steps, 57, self.width)
+        tokens = torch.cat((plan_tokens, history_tokens, summary_tokens), 2).reshape(batch*steps, self.horizon+self.history_ticks+1, self.width)
         padding = torch.cat((~inputs['plan_valid'].bool(), ~torch.stack(history_masks, 1),
-            torch.zeros(batch, steps, 1, dtype=torch.bool, device=robot.device)), -1).reshape(batch*steps, 57)
+            torch.zeros(batch, steps, 1, dtype=torch.bool, device=robot.device)), -1).reshape(batch*steps, self.horizon+self.history_ticks+1)
         query = torch.stack(queries, 1).reshape(batch*steps, 1, self.width)
         fused = self.transformer(query, tokens, memory_key_padding_mask=padding).reshape(batch, steps, self.width)
         raw = torch.where(valid[..., None], self.policy(fused), 0.)
@@ -756,7 +760,11 @@ def load_residual(payload, device='cpu'):
     if cls is LegacyTargetResidual and (loss_contract is not None or history_contract is not None or output_contract is not None):
         raise ValueError('Legacy GRU residual cannot acquire Transformer training semantics')
     kwargs = dict(execution_adapter=adapter, loss_contract=loss_contract,
-        history_contract=history_contract,output_contract=output_contract) if cls is TargetResidual else {}
+        history_contract=history_contract,output_contract=output_contract,
+        horizon=payload.get('contract',{}).get('horizon',24)) if cls is TargetResidual else {}
+    if kwargs.get('horizon') == 12:
+        from ..horizon12 import validate_trained_backend
+        validate_trained_backend(payload)
     model = cls(state, state['scales'], **kwargs).to(device)
     if configuration.get('perception_encoder') == 'transdex_C_perception_v1':
         from ..transdex_models import install_backend

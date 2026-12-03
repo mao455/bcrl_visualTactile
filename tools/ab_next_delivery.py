@@ -32,6 +32,13 @@ def main():
     for batch in sorted(ROOT.glob('cadence_k*_attempt01')):
         assert read(batch / 'project_exit.json')['children_reaped']
         export_evaluation(batch, dest / batch.name)
+    for batch in sorted(ROOT.glob('matched_eval_*_attempt01')):
+        assert read(batch/'project_exit.json')['children_reaped']
+        export_evaluation(batch,dest/batch.name)
+    for path in sorted((ROOT/'matched_audit').glob('*')):
+        if path.is_file():copy(path)
+    for name in ['matched_evaluation_registration.json','h12_registration.json']:
+        copy(ROOT/name)
     for identity in ['matched_h24_e08', 'matched_h24_e08_recovery01']:
         source = ROOT / identity
         assert read(source / 'project_exit.json')['children_reaped']
@@ -58,7 +65,8 @@ def main():
     (dest / 'README.md').write_text(
         '# A/B 下一阶段阶段性证据\n\n'
         '48 个旧权重 cadence 开发机会均已合法完成；匹配后端各 8 轮/918 新更新完成。'
-        '新权重自主评估、真正 H12 与最终独立评估尚未完成，不能称性能提升。\n\n'
+        '匹配后端16个合法完整开发机会：A-K6 2/8、B-K3 1/8，成功总数没有增加。'
+        'H12代码与109项检查完成，训练和独立终测尚未完成，不能称性能提升。\n\n'
         '`cadence_audit/` 提供逐例成功、阶段、配对与真实时延；六个 cadence 目录包含'
         '逐回合结果、初态、布局、时间及原生指标输入。`matched_h24_e08*` 保留失败尝试、'
         '恢复后的缓存索引、配置、逐更新曲线、终态与进程回收回执。'

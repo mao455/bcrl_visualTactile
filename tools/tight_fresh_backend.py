@@ -84,6 +84,10 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
         source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
         source_sha256={str(p): sha256(p) for folder in ['visuotactile', 'tools']
             for p in sorted(Path(folder).rglob('*.py'))})
+    if saved['contract'].get('horizon',24)==12:
+        from visuotactile.horizon12 import profile as horizon_profile
+        if planning_stride is None: raise ValueError('H12 requires explicit matching deployment/cache stride')
+        v.update(plan_horizon=12,horizon_adaptation=horizon_profile())
     if planning_stride is not None:
         from visuotactile.inference_planning import matched_cadence
         v['planning_cadence']=matched_cadence(saved['contract'],planning_stride)
@@ -145,9 +149,9 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
             raise ValueError('Prior backend was not paired with the inherited frontend')
         candidate = TargetResidual(torch.load(stats, map_location='cpu', weights_only=False), v['fixed_residual_scales'],
             execution_adapter=v['execution_adapter'], loss_contract=v['loss_contract'],
-            history_contract=v['history_contract'], output_contract=v['output_contract'])
+            history_contract=v['history_contract'], output_contract=v['output_contract'],horizon=v.get('plan_horizon',24))
         load_residual_continuation(candidate, prior_saved, v['residual_statistics_sha256'],
-            head_reset=continuation_head_reset)
+            head_reset=continuation_head_reset,horizon_adaptation=v.get('horizon_adaptation'))
         del candidate, prior_saved
     session = copy.deepcopy(read(root / 'session.json'))
     if (root/'transdex.json').exists():

@@ -124,13 +124,13 @@ def trajectory_objective(model, objective, batches, generator, contexts):
     trajectory. Different lengths do not reweight trajectories or stages.
     """
     if (not batches or len(batches) != len(contexts) or len(batches) > 8
-            or model.horizon != 24 or model.noise.config.prediction_type != 'sample'):
+            or model.horizon not in (12,24) or model.noise.config.prediction_type != 'sample'):
         raise ValueError('Explicit H24 sample trajectory batch and per-episode contexts required')
     targets, noises, ticks = [], [], []
     for batch in batches:
         command, valid = batch['truth'], batch['valid']
         target = torch.where(valid[..., None], command * model.action_scale + model.action_offset, 0.)
-        if target.shape != (len(batch['condition']), 24, 29) or not valid.any():
+        if target.shape != (len(batch['condition']), model.horizon, 29) or not valid.any():
             raise ValueError('Each trajectory requires aligned nonempty legal windows')
         targets.append(target)
         # Preserve randn -> randint for each visit before advancing to the next.

@@ -218,12 +218,12 @@ class GPUBatchedResidualController(BatchedResidualController):
         full_plans=torch.maximum(torch.minimum(full_plans,limits[:,None,:,1]),limits[:,None,:,0])
         cursor=torch.tensor([t%self.planning_stride for t in clocks],device=device)
         nominal=full_plans[torch.arange(n,device=device),cursor]
-        indices=cursor[:,None]+torch.arange(24,device=device)[None]
-        remaining=full_plans.gather(1,indices.clamp_max(23)[...,None].expand(-1,-1,29))
+        indices=cursor[:,None]+torch.arange(model.horizon,device=device)[None]
+        remaining=full_plans.gather(1,indices.clamp_max(model.horizon-1)[...,None].expand(-1,-1,29))
         previous_nominal=torch.cat([torch.zeros_like(nominal[i:i+1]) if c.previous_nominal is None
                                     else c.previous_nominal for i,c in enumerate(controllers)])
         inputs=dict(visual=visual[:,None],robot=robot[:,None],plans=remaining[:,None],
-            plan_valid=(indices<24)[:,None],plan_cursor=cursor[:,None],previous_nominal=previous_nominal[:,None],
+            plan_valid=(indices<model.horizon)[:,None],plan_cursor=cursor[:,None],previous_nominal=previous_nominal[:,None],
             previous_nominal_valid=torch.tensor([[c.previous_nominal is not None] for c in controllers],device=device),
             valid=torch.ones(n,1,dtype=torch.bool,device=device),
             tactile_valid=p['contact_valid'][:,None].expand(-1,2),

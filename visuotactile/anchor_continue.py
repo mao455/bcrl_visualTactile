@@ -138,7 +138,7 @@ def geometry_selection(objective, selected, lengths, seed=None, *, generator=Non
             if type(seed) is not int:raise ValueError('Explicit per-visit geometry generator/seed required')
             generator=torch.Generator().manual_seed(seed)
         return select(objective,selected,lengths,configuration=sampling_profile,generator=generator)
-    mask=torch.zeros((len(selected),24),dtype=torch.bool)
+    mask=torch.zeros((len(selected),getattr(objective,'horizon',24)),dtype=torch.bool)
     candidates=[[],[]]
     for row,(identity,tick) in enumerate(selected):
         context=objective.loss_context[identity]
@@ -146,7 +146,7 @@ def geometry_selection(objective, selected, lengths, seed=None, *, generator=Non
         if hasattr(objective,'supervision_records'):
             from .anchor_sampling import labels
             record=objective.supervision_records[identity]
-            _, supervised=labels(record,torch.tensor([tick],device=record['command'].device),24)
+            _, supervised=labels(record,torch.tensor([tick],device=record['command'].device),getattr(objective,'horizon',24))
             supervised=supervised[0].detach().cpu()
         for offset in range(min(12,lengths[identity]-tick)):
             if supervised is not None and not bool(supervised[offset]):continue
@@ -178,7 +178,7 @@ def projection_batch(objective, selected, device, *, selected_mask=None, update_
         if not direct:raise ValueError('New sampling applies only to the direct soft geometry objective')
     if selected_indices is not None:
         if selected_mask is not None:raise ValueError('Supply geometry indices or mask, not both')
-        selected_mask=torch.zeros((len(selected),24),dtype=torch.bool)
+        selected_mask=torch.zeros((len(selected),getattr(objective,'horizon',24)),dtype=torch.bool)
         for row,tick in selected_indices:
             if type(row) is not int or type(tick) is not int or not 0<=row<len(selected) or not 0<=tick<12:
                 raise ValueError('Explicit geometry indices must be committed row/offset pairs')
@@ -197,7 +197,7 @@ def projection_batch(objective, selected, device, *, selected_mask=None, update_
         if sampling_profile is not None:result.update(sampling_profile=sampling_profile,selection_report=selection_report)
         return result
     context=objective.loss_context
-    result={key:torch.stack([context[i][key][torch.arange(t,t+24).clamp_max(len(context[i][key])-1)]
+    result={key:torch.stack([context[i][key][torch.arange(t,t+getattr(objective,'horizon',24)).clamp_max(len(context[i][key])-1)]
         for i,t in selected]).to(device) for key in ('object_pose_base','contact_mask','stage')}
     if direct:
         if selected_mask is None:
@@ -236,7 +236,7 @@ def diffusion_draws(batch, horizon, generator, device, *, legacy_microbatch=4, d
     Noise and timestep draws are interleaved exactly as before, including a short
     final group. Encoder execution has no dependency on this separate generator.
     """
-    if batch < 1 or horizon != 24 or legacy_microbatch != 4:
+    if batch < 1 or horizon not in (12,24) or legacy_microbatch != 4:
         raise ValueError('Explicit H24 legacy-micro4 diffusion draw contract required')
     noise=[];steps=[]
     for start in range(0,batch,legacy_microbatch):
@@ -282,7 +282,7 @@ def trained_source_updates(saved):
     return trained_continuation_updates(saved)
 
 
-def load_residual_continuation(model, saved, statistics_sha256, *, scale_adaptation=None, head_reset=None):
+def load_residual_continuation(model, saved, statistics_sha256, *, scale_adaptation=None, head_reset=None, horizon_adaptation=None):
     """Reuse trained parameters; only explicit pre-deployment adaptation changes bounds."""
     if saved.get('residual_version')!=model.version or trained_source_updates(saved)<1 or saved.get('disposable',False):
         raise ValueError('Selected trained Transformer checkpoint required')
@@ -345,6 +345,9 @@ def load_residual_continuation(model, saved, statistics_sha256, *, scale_adaptat
             raise ValueError('Residual continuation cannot change action/delta/normalizer buffer: '+name)
     if any(not torch.isfinite(value).all() for value in state.values()):
         raise ValueError('Nonfinite selected Transformer parameters')
+    if horizon_adaptation is not None:
+        from .horizon12 import transfer_backend_state
+        state=transfer_backend_state(model,saved,state,horizon_adaptation)
     model.load_state_dict(state,strict=True)
     if head_reset is not None:
         with torch.no_grad():
@@ -369,6 +372,9 @@ def load_residual_continuation(model, saved, statistics_sha256, *, scale_adaptat
         audit.update(history_contract_before=source_history,history_contract_after=target_history,
             history_contract_changed=source_history!=target_history,
             history_change_preserves_deployment_recurrence=True)
+    if horizon_adaptation is not None:
+        audit.update(horizon_adaptation=horizon_adaptation,requires_training_before_deployment=True,
+            parameters='All prior parameters; plan_position.weight first12 rows, all other tensors exact')
     return audit
 
 
@@ -1156,7 +1162,8 @@ def residual_setup(root, *, selected=False, smoke=False):
         if not torch.equal(stats[key],base_stats[key]):raise ValueError('Residual/base robot normalization differs')
     scale=amplitudes['scales']
     torch.manual_seed(v['initialization_seed']);model=TargetResidual(stats,scale,execution_adapter=v.get('execution_adapter'),
-        loss_contract=v.get('loss_contract'),history_contract=v.get('history_contract'),output_contract=v.get('output_contract'))
+        loss_contract=v.get('loss_contract'),history_contract=v.get('history_contract'),output_contract=v.get('output_contract'),
+        horizon=v.get('plan_horizon',24))
     configuration=dict(v,group=root.name,base_checkpoint=base['checkpoint'],base_sha256=base['sha256'],
         statistics_sha256=sha256(root/'state_data/statistics.pt'),data_sha256=sha256(root/'state_data/data.json'),
         residual_statistics_sha256=residual_statistics_sha256,residual_normalization_identity=residual_normalization_identity,
@@ -1214,7 +1221,8 @@ def residual_setup(root, *, selected=False, smoke=False):
         from .native_data import supervision_mask_sha256
         saved=continuation_source(v['continuation_from'],'u_expert',residual_statistics_path,residual_normalization_identity)
         audit=load_residual_continuation(model,saved,residual_statistics_sha256,
-            scale_adaptation=v.get('residual_scale_adaptation'),head_reset=head_reset)
+            scale_adaptation=v.get('residual_scale_adaptation'),head_reset=head_reset,
+            horizon_adaptation=v.get('horizon_adaptation'))
         if v.get('perception_encoder') == 'transdex_C_perception_v1':
             from .transdex_models import install_backend, copy_compatible
             model = install_backend(model)

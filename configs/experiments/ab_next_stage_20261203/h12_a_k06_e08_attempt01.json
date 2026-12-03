@@ -1,0 +1,71 @@
+{
+  "version": "tight_project_job_v1",
+  "operation": "train",
+  "resource_root": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01",
+  "stages": [
+    {
+      "entry": "h12_check",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01",
+        "--role",
+        "A"
+      ]
+    },
+    {
+      "entry": "frontend",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01",
+        "--role",
+        "A",
+        "--epochs",
+        "8",
+        "--full-trajectory-batch"
+      ]
+    },
+    {
+      "entry": "h12_finalize_frontend",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01",
+        "--role",
+        "A"
+      ]
+    },
+    {
+      "entry": "backend_prepare",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01",
+        "--role",
+        "A",
+        "--epochs",
+        "8",
+        "--continue-rear",
+        "--planning-stride",
+        "6",
+        "--frozen-visual-io-json",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01/frozen_visual_io.json"
+      ]
+    },
+    {
+      "entry": "backend_cache",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01/A/backend"
+      ]
+    },
+    {
+      "entry": "backend_train",
+      "args": [
+        "--job",
+        "state",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01/A/backend/A",
+        "--output",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/h12_a_k06_e08_attempt01/A/backend/A/training"
+      ]
+    }
+  ]
+}

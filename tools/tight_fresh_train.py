@@ -33,10 +33,10 @@ def inputs(root,role):
     return data_root,data,records,torch.load(data_root/'statistics.pt',weights_only=False,map_location='cpu')
 
 
-def new_model(role,statistics):
+def new_model(role,statistics,horizon=24):
     torch.manual_seed(2026111401)
-    model=NativePolicy('I-HistoryDP',24,modality='G00')
-    model.contract=continuous_image_contract('q_reached' if role=='A' else 'u_expert')
+    model=NativePolicy('I-HistoryDP',horizon,modality='G00')
+    model.contract=continuous_image_contract('q_reached' if role=='A' else 'u_expert',horizon)
     for k,v in statistics.items():getattr(model,k).copy_(v)
     return model.cuda()
 
@@ -63,10 +63,10 @@ def bind_geometry_supervision(objective, records):
     report = {}
     for identity, record in records.items():
         anchors = planning_anchors(record)
-        _, valid = labels(record, anchors, 24)
+        _, valid = labels(record, anchors, getattr(objective,'horizon',24))
         selected, row = geometry_selection(objective, [(identity, int(t)) for t in anchors],
             {identity: len(record['time'])}, 8091)
-        committed = valid.detach().cpu() & (torch.arange(24)[None] < 12)
+        committed = valid.detach().cpu() & (torch.arange(getattr(objective,'horizon',24))[None] < 12)
         if (selected & ~committed).any() or row['eligible_commit_count'] != int(committed.sum()):
             raise ValueError('Geometry and supervised commit population differ: ' + identity)
         report[identity] = row
@@ -157,7 +157,7 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
             if c.is_cuda:torch.cuda.synchronize(c.device)
             planning_seconds=time.perf_counter()-began
         pred=bounded_targets(pred.flatten(0,1),rec['joint_limits']).reshape_as(pred)
-        truth,valid=labels(rec,a,24);mask=valid[:,:12];e=(pred[:,:12]-truth[:,:12])[mask]
+        truth,valid=labels(rec,a,model.horizon);mask=valid[:,:12];e=(pred[:,:12]-truth[:,:12])[mask]
         if diagnostics is not None:
             diagnostics.dp_evaluation(diagnostic_epoch,diagnostic_update,diagnostic_split,i,a,
                 pred[:,:12]-truth[:,:12],mask)
@@ -188,10 +188,11 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
     return result
 
 
-def fresh_objective(root,role,data,records,*,geometry_sampling_profile=None):
+def fresh_objective(root,role,data,records,*,geometry_sampling_profile=None,horizon=24):
     """Shared full fresh action objective for training and disposable acceptance."""
     from visuotactile.state_image_loss import GeometryObjective,PALM_LOSS_ID,geometry_loss_context
     meta=read(root/'metadata.json');objective=GeometryObjective(meta,mode=PALM_LOSS_ID)
+    objective.horizon=horizon
     objective.weights=dict(position=.3342396121814294,rotation=.029946394754032265)
     geometry=None;proof=None
     if role=='A':
@@ -353,7 +354,9 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
             raise ValueError('Repeated latest sampling with auxiliary exposure accounting is not implemented')
         episodes_per_epoch=sum(multiplicities.values())
         sampling_exposure=dict.fromkeys(data['splits']['train'],0) if sampling or batch_profile else None
-        model=new_model(role,stats)
+        from visuotactile.horizon12 import load_profile as load_horizon, initialize_frontend
+        horizon_profile=load_horizon(root)
+        model=new_model(role,stats,12 if horizon_profile else 24)
         transdex = read(root/'transdex.json') if (root/'transdex.json').exists() else None
         if transdex is not None:
             from visuotactile.transdex_models import install_frontend
@@ -373,8 +376,11 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
                 audit = copy_compatible(model, source['ema'], encoder_prefix='vision.')
                 atomic_json(out/'C_initialization.json', audit)
             else:
-                if source['contract']!=model.contract:raise ValueError('Continuation frontend contract differs')
-                model.load_state_dict(source['ema'],strict=True)
+                if horizon_profile:
+                    atomic_json(out/'horizon_initialization.json',initialize_frontend(model,source,horizon_profile))
+                else:
+                    if source['contract']!=model.contract:raise ValueError('Continuation frontend contract differs')
+                    model.load_state_dict(source['ema'],strict=True)
         if auxiliary:
             attach_auxiliary_head(model,auxiliary)
             pose_contexts,pose_reports=prepare_pose_contexts(data,records)
@@ -388,7 +394,7 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
     visit_profile=load_profile(root)
     if visit_profile and auxiliary:raise ValueError('Random visit training and visual auxiliary must use separate explicit implementations')
     coverage=Coverage() if visit_profile else None
-    objective,geometry,proof=fresh_objective(root,role,data,records,
+    objective,geometry,proof=fresh_objective(root,role,data,records,horizon=model.horizon,
         **(dict(geometry_sampling_profile=visit_profile['geometry']) if visit_profile and role=='A' else {}))
     if proof is not None:
         atomic_json(out/'geometry_supervision.json',dict(passed=True,episodes=proof,
@@ -415,6 +421,7 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
         config.update(perception_encoder=transdex, dino_used_by_C=False,
             author_point_pretraining_loaded=False)
     if continuation:config['continuation']=continuation
+    if horizon_profile:config['horizon_adaptation']=horizon_profile
     milestone_path=root/'training_milestones.json'
     milestones=read(milestone_path) if milestone_path.exists() else []
     if (not isinstance(milestones,list) or any(type(e) is not int or not 1<=e<=epochs for e in milestones)
@@ -705,7 +712,7 @@ def _train(root,role,epochs,*,pairing=None,offline_planning=None,trajectory_batc
                             cond,a=supervised_conditions(model,rec,episode=episode,selected_anchors=selected_anchors)
                         elif auxiliary:cond,a,visual=supervised_visual_conditions(model,rec,episode=episode)
                         else:cond,a=supervised_conditions(model,rec,episode=episode)
-                        truth,valid=labels(rec,a,24)
+                        truth,valid=labels(rec,a,model.horizon)
                         selected=[(i,int(t)) for t in a]
                         context=projection_batch(objective,selected,'cuda:0',**(dict(geometry_generator=geometry_generator,
                             sampling_profile=visit_profile['geometry']) if visit_profile and role=='A' else {}))

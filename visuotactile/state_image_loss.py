@@ -161,8 +161,8 @@ class GeometryObjective:
         return values.sum()/count
 
     def forward(self, model, condition, command, valid, generator, geometry_context=None, *, diffusion_inputs=None):
-        if model.noise.config.prediction_type != 'sample' or model.horizon != 24:
-            raise ValueError('New geometry objective is explicitly H24 sample only')
+        if model.noise.config.prediction_type != 'sample' or model.horizon not in (12,24):
+            raise ValueError('Geometry objective requires supported H12/H24 sample prediction')
         target = torch.where(valid[..., None], command*model.action_scale+model.action_offset, 0.)
         if diffusion_inputs is None:
             noise = torch.randn(target.shape, device=target.device, generator=generator)
