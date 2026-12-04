@@ -40,7 +40,7 @@ def prepare():
   role=model['role'];run=out/f'{key}_attempt01';run.mkdir()
   session=read(ROOT/'session.json');session.update(resource_root=str(run),owned_worker_roots=[str(run)],planning_hz=60/model['K'])
   atomic_json(run/'session.json',session)
-  plan=copy.deepcopy(templates[role]);layout=plan['cases'][0]['spec']['layout'];cases=[]
+  plan=copy.deepcopy(read(selection['models'][role]['candidate_template_plan']) if model['variant']=='local' else templates[role]);layout=plan['cases'][0]['spec']['layout'];cases=[]
   for seed in seeds:
    reset=configuration_for_layout(session['domain'],seed,layout);plain=direct_configuration(session['domain'],seed)
    spec=dict(identity=f'fresh_development_{seed}',family=f'ab_fresh_development_{seed}',split='development',seed=seed,event_seed=seed+100000,
@@ -49,6 +49,7 @@ def prepare():
      hole_xy_m=[reset['hole_x_range'][0],reset['hole_y_range'][0]],displacement_xy_m=layout['translation_xy_m'],tolerance_m=1e-5))
    cases.append(dict(name=f'{role}_development_{seed}',role=role,spec=spec,video=False,opportunity='fresh_local_vs_parent_autonomous'))
   plan.pop('technical_retry',None)
+  plan.pop('learning_registration_sha256',None)
   plan.update(cases=cases,pairs={role:model['pair']},inference_planning={role:model['inference_planning']},resource_root=str(run),utc=time.time(),
    source_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),
    source_sha256={str(p):sha256(p) for folder in ['tools','visuotactile'] for p in sorted((PROJECT/folder).rglob('*.py'))},
