@@ -129,7 +129,10 @@ def setup_trainer(tmp_path,monkeypatch):
     def model(*args):
         torch.manual_seed(333);return TinyNative()
     monkeypatch.setattr(fresh,'new_model',model)
-    monkeypatch.setattr(fresh,'fresh_objective',lambda *a:(Objective(),None,None))
+    def objective(*args,horizon):
+        assert horizon==24
+        return Objective(),None,None
+    monkeypatch.setattr(fresh,'fresh_objective',objective)
     monkeypatch.setattr(fresh,'metrics',lambda model,*a,**k:dict(selection=float(sum(p.square().sum() for p in model.parameters()))))
     records,episodes=make_records()
     data=dict(splits=dict(train=['x','y','z'],validation=['v']))

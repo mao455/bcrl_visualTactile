@@ -242,7 +242,7 @@ def test_nominal_refresh_replays_student_prefix_and_keeps_previous_nominal_separ
     from types import SimpleNamespace
     from visuotactile.native_data import cache_residual_episode
     class Base(torch.nn.Module):
-        group='I-HistoryDP';modality='G00';contract={'supervision':'u_expert'}
+        horizon=24;group='I-HistoryDP';modality='G00';contract={'supervision':'u_expert'}
         def __init__(self,gain):
             super().__init__();self.gain=torch.nn.Parameter(torch.tensor(gain),requires_grad=False);self.eval()
         def observe(self,robot,stamp,tick,frame,memory,**kwargs):

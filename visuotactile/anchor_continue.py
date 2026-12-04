@@ -1131,14 +1131,14 @@ def residual_setup(root, *, selected=False, smoke=False):
     if index['base_sha256']!=base['sha256'] or index['data_sha256']!=sha256(root/'state_data/data.json'):
         raise ValueError('Nominal cache identity mismatch')
     residual_statistics_path=Path(v['residual_statistics_path'])
-    from .fresh_contracts import residual_normalization, FRESH_AGGREGATE_CONTRACT, FRESH_PAIRED_AGGREGATE_CONTRACT, FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT
+    from .fresh_contracts import residual_normalization, FRESH_AGGREGATE_CONTRACT, FRESH_PAIRED_AGGREGATE_CONTRACT, FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT, FRESH_SENSOR_TAKEOVER_AGGREGATE_CONTRACT
     residual_normalization_identity=residual_normalization(read(root/'state_data/data.json'),v)
     if not residual_statistics_path.is_absolute():raise ValueError('Residual statistics path must be absolute')
     residual_data=read(residual_statistics_path.parent/'data.json')
     if residual_data.get('normalization_identity')!=residual_normalization_identity:
         raise ValueError('New residual requires common u_expert training affine')
     expected_train=read(root/'state_data/data.json')['splits']['train']
-    fresh_aggregate=v.get('fresh_data_contract') in (FRESH_AGGREGATE_CONTRACT, FRESH_PAIRED_AGGREGATE_CONTRACT, FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT)
+    fresh_aggregate=v.get('fresh_data_contract') in (FRESH_AGGREGATE_CONTRACT, FRESH_PAIRED_AGGREGATE_CONTRACT, FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT, FRESH_SENSOR_TAKEOVER_AGGREGATE_CONTRACT)
     normalization_train=data.get('normalization_train_ids',expected_train) if v.get('continuation_from') or fresh_aggregate else expected_train
     residual_normalization_train=residual_data.get('normalization_train_ids',residual_data['splits']['train'])
     if residual_normalization_train!=normalization_train or not set(normalization_train)<=set(expected_train) or not set(normalization_train)<=set(residual_data['splits']['train']):
