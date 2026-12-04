@@ -148,10 +148,11 @@ def test_train_only_frozen_takeover_job_validation():
         dagger_configuration(dict(config, expert_speed=dict(ExpertPositionBridge.speed_scheme, arm=.67)), spec, source)
 
 
+@pytest.mark.parametrize('sensor_source', [False, True])
 @pytest.mark.parametrize('triggered', [False, True])
 @pytest.mark.parametrize('steps,native_success,accepted', [(8, True, True), (1, True, False), (8, False, False)])
 def test_existing_trial_writes_full_compact_episode_and_separates_mixed_success(
-        tmp_path, monkeypatch, steps, native_success, accepted, triggered):
+        tmp_path, monkeypatch, steps, native_success, accepted, triggered, sensor_source):
     """Execute the shared runner with CPU fake physics, not a second collector."""
     import contextlib
     import json
@@ -185,7 +186,7 @@ def test_existing_trial_writes_full_compact_episode_and_separates_mixed_success(
 
     def prepare(env, isolated, spec, source, output):
         (output/'initial_observable.json').write_text(json.dumps({'object_pose_w': [[0., 0., .5, 1., 0., 0., 0.]]}))
-        return dict(policy=torch.zeros(1, 3)), dict(legal=True)
+        return dict(policy=torch.zeros(1, 140)), dict(legal=True)
 
     def step(proposal):
         tick = env.research_step
@@ -205,7 +206,7 @@ def test_existing_trial_writes_full_compact_episode_and_separates_mixed_success(
             termination_reasons=dict(max_successes=torch.tensor([done and native_success]), timeout=torch.tensor([done and not native_success])),
             native_alignment_condition=torch.zeros(1, dtype=torch.bool))
         env.research_step += 1; env.research_packet = packet(env.research_step)
-        return dict(policy=torch.full((1, 3), float(env.research_step))), None, torch.tensor([done]), torch.tensor([False]), {}
+        return dict(policy=torch.full((1, 140), float(env.research_step))), None, torch.tensor([done]), torch.tensor([False]), {}
 
     env.step = step
     class Expert(torch.nn.Module):
@@ -257,14 +258,17 @@ def test_existing_trial_writes_full_compact_episode_and_separates_mixed_success(
             def receipt(self): return dict(actual_scheduled_takeover_tick=2)
         monkeypatch.setattr(trigger_module, 'StableGraspTrigger', Scheduler)
         trigger_config = dict(trigger=dict(version=trigger_module.VERSION, delay_ticks=0))
+    def sensor_actor(packet):
+        return torch.full((1, 140), 10.+float(packet['step_id'][0]))
     result = benchmark.trial(env, NS(block=lambda: contextlib.nullcontext()), tmp_path/'trial',
         dict(identity='attempt', seed=99, cohort='dagger_train', split='train', source_identity='train_a',
             narrow_reset={}, event_seed=1001, takeover_tick=48 if triggered else 2), dict(splits=dict(train=['train_a'])),
         player, str(checkpoint), saved=saved,
         position=True, capture_dataset=True, expert_checkpoint=str(expert),
+        actor_observation_provider=sensor_actor if sensor_source else None,
         dagger=dict(version=original_bridge.version, expert_speed=original_bridge.speed_scheme, **trigger_config))
     if triggered: assert result['dagger']['trigger_receipt']['actual_scheduled_takeover_tick'] == 2
-    assert calls == list(range(steps)) and len(instances[0].seen) == steps
+    assert calls == [tick+(10 if sensor_source else 0) for tick in range(steps)] and len(instances[0].seen) == steps
     assert not hasattr(env, '_dagger_position_bridge')
     assert result['success'] == native_success
     assert result['dataset_capture']['accepted_success'] == accepted
@@ -279,6 +283,9 @@ def test_existing_trial_writes_full_compact_episode_and_separates_mixed_success(
     assert verify_stream_fields(path) > 30
     with h5py.File(path) as stream:
         g = stream['episodes/attempt']; d = g['transition/dagger']
+        assert g['transition/expert_actor_input_diagnostic'][:, 0].tolist() == calls
+        metadata=json.loads(stream.attrs['metadata_json'])
+        assert metadata['actor_observation_source'] == ('explicit_sensor_provider' if sensor_source else 'native_state')
         assert g.attrs['length'] == steps and g.attrs['complete']
         assert d['expert_label_valid'][:].tolist() == [tick >= 5 for tick in range(steps)]
         assert d['segment_id'][:].tolist() == [0 if tick < 2 else 1 if tick < 5 else 2 for tick in range(steps)]
