@@ -44,6 +44,12 @@ if a.phase=='complete':
    t=row['observation_to_next_observation_s'];summary+=f"{row['role']}完整暖态循环p50/p95 {t['p50']*1000:.2f}/{t['p95']*1000:.2f}ms。"
  summary+=f"开发owner覆盖总墙钟{d['owner_union_s']/60:.3f}分钟，全部回收。\n\n"
  for row in d['summaries']:summary+=f"{row['role']}失败阶段{row['failures']}；配对{row['paired']}。\n\n"
+if a.phase=='complete':
+ fit=read(ROOT/'frozen_feature_training01_trained_fit_cpu.json');assert fit['complete']
+ for role in 'AB':
+  values=[x for x in fit['command_comparisons'] if x['role']==role]
+  summary+=f"{role}全131历史条件命令对原执行最大差{max(x['max_abs_rad'] for x in values):.6g}rad，远区零门命令逐值保持。"
+ summary+='这是冻结输入计算的数值对照；完整自主结果另列，不据微小数值差或训练提速推断控制收益。\n\n'
 summary+='仿真前端A10/B20Hz、反馈/动作60Hz、物理120Hz，墙钟未达到60Hz实时。最终291203200–231仍封存，80–90%未实现，新基线取消。原正式A/B及全部候选/数据/失败保留，上传源码、轻量数值及实际更新回执；权重/RGB-D/HDF5/视频/缓存留本机。\n\n'
 for path in [PROJECT/'AGENTS.md',PROJECT/'research_docs/SESSION_HANDOFF.md',PROJECT/'research_docs/CHANGELOG.md',out/'README.md']:
  if summary.splitlines()[0] not in path.read_text():path.write_text(summary+path.read_text())

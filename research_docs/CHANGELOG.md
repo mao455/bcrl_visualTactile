@@ -1,3 +1,23 @@
+## 2026-12-04 冻结局部输入缓存整轮对照学习与完整自主开发闭合
+
+依据上一完整自主结果登记一次训练执行对照：同125训练/6验证、26165实际执行标签、18242中心门正值、原完整父本与共同初始化、单位loss权重、60完整轮/10852更新。参照为已闭合的125池单位权重模型；不将上一4倍后缀加权与缓存计算混为同一变化。A H24/K6、B真正H12/K3，DDIM16及执行器保持。
+
+仅训练时将冻结父本在每条完整因果历史上的197维局部输入、29维raw与实测门缓存一次；每个更新重新计算可训练MLP，验证和部署仍走完整控制器。每源与分组FP32算术不同，已通过四真实历史、各6次丢弃CUDA更新门禁，不能称逐值等价。生产选项默认关闭，无热改；源数据/原缓存不写入。
+
+A60完整轮/10852实际更新，正梯度8935、零梯度1917，后端SHA 0e591872dab039a03b24937c6e49be9666232772edc5fef508d1105a16db5927；冻结输入缓存125历史/41886拍，建缓存14.375秒。B60完整轮/10852实际更新，正梯度8935、零梯度1917，后端SHA 8cb89a3368252ad234971e23b2a4f19b9598d22fddea0ae6f2b5b9c9124b5207；冻结输入缓存125历史/41886拍，建缓存13.495秒。两训练owner已回收，覆盖的总墙钟8.837分钟；同125池原执行15.906分钟，观测比值1.800。包括准备、门禁、缓存、验证、存盘与等待，不是GPU小时；共享机器不同时段，非单项隔离测速。
+
+A old8严格0/8、合法8、非法0、未知0；A fresh8严格0/8、合法7、非法1、未知0；B old8严格0/8、合法8、非法0、未知0；B fresh8严格1/8、合法7、非法1、未知0；均为已打开开发，不是独立终测。
+
+A完整暖态循环p50/p95 182.86/286.03ms。B完整暖态循环p50/p95 195.97/293.14ms。开发owner覆盖总墙钟16.822分钟，全部回收。
+
+A失败阶段{'15mm_before_first_subgoal': 1, 'after_first_subgoal': 1, 'before_stable_grasp': 4, 'illegal_initialization': 1, 'near60_before_15mm': 9}；配对{'n': 15, 'paired_difference_pp': 0.0, 'paired_bootstrap95_pp': [0.0, 0.0], 'conservative_paired95_pp': [-25.33323523449219, 25.33323523449219], 'wins': 0, 'losses': 0, 'both_success': 0, 'both_failure': 15, 'method': 'family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown'}。
+
+B失败阶段{'15mm_before_first_subgoal': 1, 'after_first_subgoal': 4, 'before_stable_grasp': 3, 'illegal_initialization': 1, 'near60_before_15mm': 6, 'success': 1}；配对{'n': 15, 'paired_difference_pp': 0.0, 'paired_bootstrap95_pp': [-20.0, 20.0], 'conservative_paired95_pp': [-35.569366390273295, 35.569366390273295], 'wins': 1, 'losses': 1, 'both_success': 0, 'both_failure': 13, 'method': 'family paired percentile bootstrap200000/seed20261129; conservative simultaneous exact-binomial discordance bounds also shown'}。
+
+A全131历史条件命令对原执行最大差1.78814e-07rad，远区零门命令逐值保持。B全131历史条件命令对原执行最大差9.83477e-07rad，远区零门命令逐值保持。这是冻结输入计算的数值对照；完整自主结果另列，不据微小数值差或训练提速推断控制收益。
+
+仿真前端A10/B20Hz、反馈/动作60Hz、物理120Hz，墙钟未达到60Hz实时。最终291203200–231仍封存，80–90%未实现，新基线取消。原正式A/B及全部候选/数据/失败保留，上传源码、轻量数值及实际更新回执；权重/RGB-D/HDF5/视频/缓存留本机。
+
 ## 2026-12-04 冻结局部输入缓存整轮对照学习完成，自主开发进行中
 
 依据上一完整自主结果登记一次训练执行对照：同125训练/6验证、26165实际执行标签、18242中心门正值、原完整父本与共同初始化、单位loss权重、60完整轮/10852更新。参照为已闭合的125池单位权重模型；不将上一4倍后缀加权与缓存计算混为同一变化。A H24/K6、B真正H12/K3，DDIM16及执行器保持。
