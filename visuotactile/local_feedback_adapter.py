@@ -29,8 +29,10 @@ RECURRENT_PROFILE=dict(CENTER_PROFILE,version='sensor_center_recurrent_local_fee
  history='Trainable GRUCell advances every actual observation, including outside correction gate; full episode prefix recomputed with current parameters',
  inputs='current197 plus current local recurrent128',recurrent_parameters='learned local adapter parameters only')
 
+RELIABLE_PROFILE=dict(CENTER_PROFILE,version='sensor_reliable_feedback_adapter_v1',gate_distance='No distance threshold; current measured lost/stale quality only')
+
 def validate(value):
- if value not in (PROFILE,CENTER_PROFILE,HISTORY_PROFILE,RECURRENT_PROFILE):raise ValueError('Unknown local feedback adapter profile')
+ if value not in (PROFILE,CENTER_PROFILE,HISTORY_PROFILE,RECURRENT_PROFILE,RELIABLE_PROFILE):raise ValueError('Unknown local feedback adapter profile')
  return copy.deepcopy(value)
 
 
@@ -38,6 +40,8 @@ def measured_gate(geometry,profile=None):
  profile=PROFILE if profile is None else validate(profile)
  if geometry.shape[-1]!=52 or not torch.isfinite(geometry).all():
   raise ValueError('Expected finite observed geometry52')
+ reliable=(geometry[...,50]<.5)&(geometry[...,51]<=profile['maximum_stale_ticks']/60.+1e-7)
+ if profile==RELIABLE_PROFILE:return reliable.to(geometry.dtype)
  error=geometry[...,38:50].reshape(*geometry.shape[:-1],4,3)
  distance=(error.mean(-2).norm(dim=-1) if profile in (CENTER_PROFILE,HISTORY_PROFILE,RECURRENT_PROFILE) else error.norm(dim=-1).amax(-1))
  gate=((profile['outer_distance_m']-distance)/(profile['outer_distance_m']-profile['inner_distance_m'])).clamp(0.,1.)

@@ -1,0 +1,35 @@
+{
+  "utc": 1796353728.5751967,
+  "proceed": true,
+  "closed_audit_sha256": "466180ee50006bbca592585938be4b8734e0ae7ee26c04d0e53a73730da13084",
+  "training_targets": "original_executed_labels",
+  "rationale": "Closed sensor-target autonomous A0/16,B1/16 versus original-executed center A2/16,B3/16; no promotion. Current-gate full-policy failures include early grasp/transport and near-hole losses. 6458 actually executed labels have reliable measured inputs but zero center gate. Test one gate-scope change with the original simpler center architecture and original executed targets; no capacity increase or teacher-suggestion overlay.",
+  "reference": {
+    "A": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/center_local_r04_eval_A_e60_attempt01",
+    "B": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/center_local_r04_eval_B_e60_attempt01"
+  },
+  "formal_budget": {
+    "epochs": 60,
+    "updates": 9311,
+    "executed_label_population": 22422,
+    "quality_positive_population": 22224,
+    "max_gpu_owners": 2
+  },
+  "unchanged": [
+    "110train6validation",
+    "original executed target and mask",
+    "original frozen full parent pair and all common initialization",
+    "center adapter architecture",
+    "nominal,affines,DDIM16,H/K,estimator,executor",
+    "all original candidates preserved"
+  ],
+  "changed": [
+    "local correction gate: reliable current sensor quality independent of distance"
+  ],
+  "gate": "lost<0.5 and stale<=4ticks; zero otherwise; no privileged phase/expert",
+  "selection": "Fixed epoch60,then old8/fresh8 complete autonomous development; repeated development,not final",
+  "cpu_gate_sha256": "45f1e68fe59a3f043da8d918622f79908b1d0e82fa0639a953506c0291b41848",
+  "coverage_sha256": "aaff5ca2a92220b6af71bf4d072ac451bcd4056a48c004fc48e53edf43555b33",
+  "final_test_opened": false,
+  "sensor_scheduling_changed": false
+}

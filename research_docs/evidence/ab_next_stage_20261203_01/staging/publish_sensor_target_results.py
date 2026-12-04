@@ -36,16 +36,23 @@ if audit:
    assert not values['expert_shadow_command'].any();np.savez_compressed(out/p.relative_to(ROOT)/'authority_inputs.npz',**values)
  for p in auditpath.parent.glob('*'):
   if p.is_file():copy(p)
-for name in ['sensor_target_r04_training_complete.json','sensor_target_r04_online_geometry_audit.json','sensor_target_r04_learning_transition01.json','sensor_target_r04_eval_transition01.json','sensor_target_r04_fit_cpu.json','reliable_gate_coverage_cpu.json']:
+for name in ['sensor_target_r04_training_complete.json','sensor_target_r04_online_geometry_audit.json','sensor_target_r04_learning_transition01.json','sensor_target_r04_eval_transition01.json','sensor_target_r04_fit_cpu.json','reliable_gate_coverage_cpu.json','reliable_local_r04_learning_decision.json','reliable_gate_installation.json','reliable_local_r04_jobs_attempt01.json','reliable_local_r04_learning_transition01.json','reliable_local_r04_eval_transition01.json','development_matrix_v3.json','development_matrix_v3.csv','development_matrix_v3.md']:
  p=ROOT/name
  if p.exists():copy(p)
-for folder in ['repaired_sensor_thread_benchmark01','repaired_sensor_thread_benchmark02','staging/reliable_gate']:
+for folder in ['repaired_sensor_thread_benchmark01','repaired_sensor_thread_benchmark02','staging/reliable_gate','sensor_lane_executor_cpu_gate01','staging/sensor_thread_runtime','staging/reliable_gate_learning']:
  for p in (ROOT/folder).glob('*'):
   if p.is_file() and p.suffix in ['.py','.json','.log']:copy(p)
-for name in ['benchmark_repaired_sensor_threads.py','benchmark_repaired_sensor_threads_v2.py','benchmark_repaired_sensor_threads_v2.log','audit_reliable_gate_coverage.py','stage_reliable_gate_candidate.py','audit_sensor_target_fit.py','publish_sensor_target_results.py']:
+for name in ['benchmark_repaired_sensor_threads.py','benchmark_repaired_sensor_threads_v2.py','benchmark_repaired_sensor_threads_v2.log','audit_reliable_gate_coverage.py','stage_reliable_gate_candidate.py','audit_sensor_target_fit.py','publish_sensor_target_results.py','stage_reliable_learning.py','install_reliable_gate.py','stage_sensor_thread_runtime.py','build_development_matrix_v3.py','reliable_gate_regressions.log']:
  p=ROOT/'staging'/name
  if p.exists():copy(p)
 for p in (ROOT/'staging/sensor_target_learning').glob('*.py'):copy(p)
+for role in 'AB':
+ run=ROOT/f'reliable_local_r04_{role}_e60_attempt01'
+ for name in ['registration.json','local_feedback_gate.json','project_job_started.json','pipeline_status.json']:
+  p=run/name
+  if p.exists():copy(p)
+ p=run/role/'backend'/role/'training/progress.json'
+ if p.exists():copy(p,out/run.relative_to(ROOT)/'launch_progress_snapshot.json')
 title='## 2026-12-04 传感一致监督60轮学习完成，'+('32自主开发闭合' if audit else '32自主开发进行中')
 summary=title+'\n\n'
 if audit:
@@ -62,7 +69,9 @@ if audit:
 else:summary+='两角色各16完整自主开发已自动接续，预计另15–25分钟，依据真实进度修订；此处不报告尚未闭合的成功率。\n\n'
 summary+='A H24/K6、B真正H12/K3、DDIM16、原affine/执行器保持；前端仿真10/20Hz、反馈/动作60Hz、物理120Hz，不是墙钟实时。\n\n'
 summary+='完整两条训练历史的CPU几何估计2线程测速通过：双lane中位/P95由52.40/57.31ms降至37.18/43.12ms，全部条件和除计时外估计记录逐值一致；不含传输、策略、渲染/物理，尚未部署，不称端到端加速。首尝试比较器误包含quality.fit_s计时字段而失败，原件保留，修正版只剔除wall_s/fit_s。\n\n'
-summary+='离线范围审计：22422原mask中，当前中心门正值15766，传感可靠22224，另6458拍位于80mm之外。质量门候选仅隔离暂存；真实595帧×A/B CPU共同初始化、初始输出/记忆、失锁保持和执行界核验通过。没有安装/GPU门禁/正式训练或自主收益，下一学习决定依据当前完整结果。\n\n'
+summary+='本轮目标替换不晋升：A相对原执行标签中心门0/16对2/16，胜0负2；B1/16对3/16，胜1负3。完整116历史条件拟合改善未执行建议目标，但原执行标签验证手MSE退化，不能冒充闭环收益。\n\n'
+summary+='依据闭合结果，11:09启动仅按传感可靠性开门的对照：恢复原22422实际执行专家标签，原110训练/6验证、共同初始化、中心MLP结构及全部冻结父本保持；lost<0.5且stale<=4拍时门为1，无距离阈值。门正值15766→22224，新增6458个原有实际执行标签；198不可靠拍仍关闭。60完整轮/9311更新预算不变。源码在上一轮owner全部回收后安装，80回归与595帧A/B实际CUDA临时更新检查通过。11:12两角色已有1504–1568次正式更新，预计11:23–11:28完成双路学习，完整32自主开发另15–25分钟，非保证。此时没有本候选自主收益。\n\n'
+summary+='CPU线程调度完整API检查也已闭合：含包复制的双lane中位/P95串行52.08/57.64ms、并行47.45/57.92ms；条件及非计时估计记录保持。该单次序检查没有支持稳定P95改善；仍未安装运行时、未完成GPU门禁或端到端加速。\n\n'
 summary+='80–90%未实现；最终291203200–231保持封存，新基线取消。正式原A/B及全部候选、数据、失败保留；发布源码、轻量数值及完整更新回执，权重/HDF5/RGB-D/视频/缓存留本机。\n\n'
 for name in ['AGENTS.md','research_docs/SESSION_HANDOFF.md','research_docs/CHANGELOG.md']:
  p=PROJECT/name

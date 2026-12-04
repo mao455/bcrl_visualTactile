@@ -106,7 +106,7 @@ def gate(root,role):
  assert all(exact.values())
  atomic_json(root/'local_feedback_gate.json',dict(passed=True,utc=time.time(),role=role,actual_new_identity=identity,
   frames=len(record['robot']),inherited_all_tensors_exact=True,inherited_parameters_frozen=True,initial_raw_and_inherited_state_exact=True,
-  far_raw_and_inherited_recurrent_state_exact_after_updates=True,near_raw_max_change=near_change,
+  zero_gate_raw_and_inherited_recurrent_state_exact_after_updates=True,positive_gate_raw_max_change=near_change,
   temporary_updates=updates,formal_updates=0,no_gate_checkpoint_saved=True,serial_cache_errors=errors,serial_cache_exact=exact,
   history_gpu_checks=history_gpu_checks,
   recorded_suggestion_ticks=int(record.get('shadow_supervision_mask',torch.zeros_like(record['supervision_mask'])).sum()),
