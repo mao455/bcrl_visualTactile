@@ -1,0 +1,63 @@
+{
+  "version": "tight_project_job_v1",
+  "operation": "train",
+  "resource_root": "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01",
+  "stages": [
+    {
+      "entry": "backend_prepare",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01",
+        "--role",
+        "A",
+        "--epochs",
+        "60",
+        "--continue-rear",
+        "--planning-stride",
+        "6",
+        "--frozen-visual-io-json",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01/frozen_visual_io.json"
+      ]
+    },
+    {
+      "entry": "ab_reinitialized_local",
+      "args": [
+        "configure",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01",
+        "--role",
+        "A"
+      ]
+    },
+    {
+      "entry": "ab_sensor_teacher_nominal",
+      "args": [
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01",
+        "--role",
+        "A"
+      ]
+    },
+    {
+      "entry": "ab_local_feedback",
+      "args": [
+        "gate",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01",
+        "--role",
+        "A"
+      ]
+    },
+    {
+      "entry": "backend_train",
+      "args": [
+        "--job",
+        "state",
+        "--root",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01/A/backend/A",
+        "--output",
+        "/home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/ab_next_stage_20261203_01/sensor_teacher01_local_A_e60_attempt01/A/backend/A/training"
+      ]
+    }
+  ]
+}

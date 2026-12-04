@@ -1,5 +1,7 @@
 """Explicit fresh-cohort identities; historical checkpoints retain their meaning."""
 
+from .sensor_teacher_data_contract import FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT, validate_population as validate_sensor_teacher_population
+
 FRESH_DATA_CONTRACT = 'fresh30_every_native_visual_v1'
 FRESH_AGGREGATE_CONTRACT = 'fresh30_actual_takeover_aggregate_v1'
 FRESH_PAIRED_AGGREGATE_CONTRACT = 'fresh30_paired_full_and_own_takeover_aggregate_v1'
@@ -115,7 +117,7 @@ def residual_normalization(data, configuration):
     if configuration.get('fresh_data_contract') is None:
         return 'u_expert_train166_affine_v1'
     identity = configuration['fresh_data_contract']
-    if identity not in (FRESH_DATA_CONTRACT, FRESH_AGGREGATE_CONTRACT, FRESH_PAIRED_AGGREGATE_CONTRACT):
+    if identity not in (FRESH_DATA_CONTRACT, FRESH_AGGREGATE_CONTRACT, FRESH_PAIRED_AGGREGATE_CONTRACT, FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT):
         raise ValueError('Unknown fresh data identity')
     splits = data['splits']
     if (data.get('visual_stride') != 1 or len(splits['validation']) != 6 or splits.get('test')
@@ -124,6 +126,8 @@ def residual_normalization(data, configuration):
     if identity == FRESH_DATA_CONTRACT:
         if len(splits['train']) != 30 or data.get('normalization_scope') != 'selected train30 only':
             raise ValueError('Initial train30 statistics scope differs')
+    elif identity == FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT:
+        validate_sensor_teacher_population(data)
     elif identity == FRESH_PAIRED_AGGREGATE_CONTRACT:
         _paired_population(data, configuration)
     else:

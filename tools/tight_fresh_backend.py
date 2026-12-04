@@ -12,7 +12,7 @@ from pathlib import Path
 from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
 from visuotactile.fresh_contracts import (FRESH_DATA_CONTRACT, FRESH_AGGREGATE_CONTRACT,
-    FRESH_PAIRED_AGGREGATE_CONTRACT, residual_normalization)
+    FRESH_PAIRED_AGGREGATE_CONTRACT, FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT, residual_normalization)
 
 
 def read(path):
@@ -68,6 +68,7 @@ def prepare(root, role, epochs, *, continue_rear=False, fresh_recovery_weighting
         raise ValueError('Selected frontend normalizer differs')
     stats = root / 'B/state_data/statistics.pt'
     identity=(FRESH_PAIRED_AGGREGATE_CONTRACT if paired_group_deck is not None else
+        FRESH_SENSOR_TEACHER_AGGREGATE_CONTRACT if data.get('aggregation',{}).get('version')=='sensor_teacher_full_aggregate_v1' else
         FRESH_AGGREGATE_CONTRACT if data.get('aggregation') else FRESH_DATA_CONTRACT)
     v = dict(version=TargetResidual.version, fresh_data_contract=identity,
         groups=[role], source_root=str(source), bases={role: dict(group='G00', modality='G00',
