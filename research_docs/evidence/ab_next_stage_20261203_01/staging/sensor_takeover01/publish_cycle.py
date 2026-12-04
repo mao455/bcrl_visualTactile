@@ -9,7 +9,7 @@ from visuotactile.training_resources import atomic_json
 from visuotactile.vitac_report import export_evaluation
 
 p = argparse.ArgumentParser()
-p.add_argument('phase', choices=['launch', 'complete'])
+p.add_argument('phase', choices=['launch', 'training', 'complete'])
 args = p.parse_args()
 out = PROJECT/'research_docs/evidence/ab_next_stage_20261203_01'
 collection = ROOT/'sensor_takeover01_attempt01'
@@ -76,7 +76,8 @@ for path in sorted((ROOT/'staging').glob('sensor_takeover01*.log')):
     copy(path)
 
 reg = read(ROOT/'sensor_takeover01_local_A_e60_attempt01/registration.json')
-summary = '## 2026-12-04 实际传感教师纠偏16机会闭合，125池学习' + ('启动' if args.phase=='launch' else '与32自主开发闭合') + '\n\n'
+suffix = {'launch':'启动', 'training':'完成，32自主开发进行中', 'complete':'与32自主开发闭合'}[args.phase]
+summary = '## 2026-12-04 实际传感教师纠偏16机会闭合，125池学习' + suffix + '\n\n'
 assert 118+audit['admitted_corrections']==125
 summary += '；'.join(f"{r['role']}8机会、{r['switched']}次触发、{r['expert_rescue']}次教师救回、未接管自主成功{r['unassisted_success']}" for r in audit['summaries'])
 summary += f"。16合法完整、0非法、0技术未知，全部采集owner回收，认证并集{audit['owner_union_s']/60:.3f}分钟。7条实际成功后缀共{audit['admitted_ticks']}标签准入；教师救回不是A/B自主成功，未触发失败全部保留。\n\n"
@@ -85,17 +86,22 @@ if args.phase == 'launch':
     summary += f"两路同原冻结完整父本与共同初始化，中心MLP197→256→256→29固定60完整轮，预登记{reg['predicted_updates']}更新。数据与更新数同时变化，不称等更新对照。真实新源CUDA加载/临时更新门禁先于正式学习；本条只记录启动，不宣称学习闭合或自主收益。预计完整双路学习15–25分钟、32自主开发另15–25分钟，缓存准备及共享等待另计，按实测修订。\n\n"
 else:
     training = read(ROOT/'sensor_takeover01_local_training_complete.json')
+    assert training['complete']
+    for row in training['rows']:
+        summary += f"{row['role']}60完整轮/{row['actual_adapter_updates']}实际更新，正梯度{row['positive_gradient_optimizer_updates']}、零梯度{row['zero_gradient_optimizer_updates']}，末轮SHA {row['backend_sha256']}；原前端/原后端所有张量冻结。"
+    summary += f"全部26165实际标签及18242门正值标签各60不同更新。两学习owner并集{training['owner_union_s']/60:.3f}分钟，含缓存/门禁/验证/等待，非GPU小时，均已回收。\n\n"
+if args.phase == 'training':
+    summary += '13:13双路学习真实完成，32完整自主开发已接续，预计另15–25分钟，非保证；尚未闭合前不报告本轮自主成功率。\n\n'
+if args.phase == 'complete':
     development = read(ROOT/'sensor_takeover01_local_audit_v1/summary.json')
-    assert training['complete'] and development['complete']
+    assert development['complete']
     for role in 'AB':
         for root in sorted(ROOT.glob(f'sensor_takeover01_local_eval_{role}_e60_attempt*')):
             assert read(root/'project_exit.json')['children_reaped']
             export_evaluation(root, out/root.relative_to(ROOT))
     for path in (ROOT/'sensor_takeover01_local_audit_v1').glob('*'):
         copy(path)
-    for row in training['rows']:
-        summary += f"{row['role']}60完整轮/{row['actual_adapter_updates']}实际更新，正梯度{row['positive_gradient_optimizer_updates']}、零梯度{row['zero_gradient_optimizer_updates']}；原前端/原后端所有张量冻结。"
-    summary += f"两学习owner并集{training['owner_union_s']/60:.3f}分钟、开发{development['owner_union_s']/60:.3f}分钟，含缓存/门禁/等待，非GPU小时，全部回收。\n\n"
+    summary += f"开发owner并集{development['owner_union_s']/60:.3f}分钟，全部回收。\n\n"
     for row in development['cohorts']:
         summary += f"{row['role']} {row['cohort']}严格{row['confirmed_success']}/8、合法{row['legal_complete']}、非法{row['illegal']}、未知{row['technical_unknown']}；"
     summary += '两组均已反复打开开发，不能称独立终测。\n\n'
@@ -112,7 +118,7 @@ for path in [PROJECT/'AGENTS.md',PROJECT/'research_docs/SESSION_HANDOFF.md',
         path.write_text(summary+text)
 path=PROJECT/'research_docs/AB_NEXT_STAGE_20261203.md'
 if summary.splitlines()[0] not in path.read_text():
-    path.write_text(path.read_text().rstrip()+'\n\n'+summary)
+    path.write_text((path.read_text().rstrip()+'\n\n'+summary).rstrip()+'\n')
 atomic_json(out/f'sensor_takeover01_{args.phase}_copy_receipts.json',receipts)
 files=[dict(path=str(path.relative_to(out)),sha256=sha256(path),bytes=path.stat().st_size)
        for path in sorted(out.rglob('*')) if path.is_file() and path!=out/'manifest.json']
