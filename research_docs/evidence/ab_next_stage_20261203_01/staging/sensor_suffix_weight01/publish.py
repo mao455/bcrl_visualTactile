@@ -12,8 +12,8 @@ def copy(source):
  payload=source.read_bytes();assert len(payload)<16*2**20
  dest=out/source.relative_to(ROOT);dest.parent.mkdir(parents=True,exist_ok=True)
  if source.suffix in ('.log','.jsonl'):dest=dest.with_suffix(dest.suffix+'.gz');dest.write_bytes(gzip.compress(payload,mtime=0))
- else:dest.write_bytes(payload)
- receipts.append(dict(source=str(source),source_snapshot_sha256=hashlib.sha256(payload).hexdigest(),published=str(dest.relative_to(out)),published_sha256=sha256(dest),snapshot_utc=time.time()))
+ else:dest.write_bytes(payload.replace(b'\r\n',b'\n') if source.suffix=='.csv' else payload)
+ receipts.append(dict(source=str(source),source_snapshot_sha256=hashlib.sha256(payload).hexdigest(),published=str(dest.relative_to(out)),published_sha256=sha256(dest),snapshot_utc=time.time(),transformation='CSV newline normalization only' if source.suffix=='.csv' else 'identity or gzip'))
 for folder in [ROOT/'staging/sensor_suffix_weight01',ROOT/'sensor_takeover01_feature_gpu_gate01']+[ROOT/f'sensor_suffix_weight01_local_{r}_e60_attempt01' for r in 'AB']:
  for path in sorted(folder.rglob('*')):copy(path)
 for pattern in ['sensor_suffix_weight01*.json','sensor_takeover01_feature*.json']:
