@@ -20,7 +20,7 @@ receipts = []
 def copy(path):
     if path.is_symlink() or not path.is_file():
         return
-    assert path.suffix in ('.json', '.jsonl', '.py', '.log', '.csv', '.npz')
+    assert path.suffix in ('.json', '.jsonl', '.py', '.log', '.csv', '.npz', '.md')
     payload = path.read_bytes()
     assert len(payload) < 16*2**20
     dest = out/path.relative_to(ROOT)
@@ -75,6 +75,9 @@ for path in sorted(ROOT.glob('sensor_takeover01*.json')):
 for path in sorted((ROOT/'staging').glob('sensor_takeover01*.log')):
     copy(path)
 
+if args.phase=='complete':
+    for path in sorted(ROOT.glob('development_matrix_v6.*')):copy(path)
+
 reg = read(ROOT/'sensor_takeover01_local_A_e60_attempt01/registration.json')
 suffix = {'launch':'启动', 'training':'完成，32自主开发进行中', 'complete':'与32自主开发闭合'}[args.phase]
 summary = '## 2026-12-04 实际传感教师纠偏16机会闭合，125池学习' + suffix + '\n\n'
@@ -110,6 +113,11 @@ if args.phase == 'complete':
             t=row['observation_to_next_observation_s']
             summary+=f"{row['role']}完整暖态循环p50/p95 {t['p50']*1000:.2f}/{t['p95']*1000:.2f}ms；"
     summary+='\n\n'
+    for row in development['summaries']:
+        pair=row['paired']
+        summary+=f"{row['role']}主要阶段计数{row['stages']}；失败分布{row['failures']}。"
+    summary+='两组与上一118池完整对照的合法配对统计保留在权威审计中；小开发集尚不支持可靠晋升。\n\n'
+    summary+='全131历史CPU条件拟合：新1082个门正值实际后缀上手MSE A2.3033e-4→1.7887e-4、B2.8512e-4→2.1191e-4rad²，六验证改善很小；离线误差不能代替自主收益。冻结局部输入缓存仅暂存，CPU分组算术不同，B六次临时更新参数最大差1.3225e-5；未安装或宣称整轮加速。\n\n'
 summary += 'A H24/K6、B真正H12/K3、DDIM16与原执行器保持；仿真前端10/20Hz、反馈/动作60Hz、物理120Hz，墙钟实时性另测。最终291203200–231仍封存，80–90%未实现，新基线取消。源码、轻量数值与实际训练回执发布大仓，原始RGB-D/HDF5/视频/权重/缓存留本机。\n\n'
 for path in [PROJECT/'AGENTS.md',PROJECT/'research_docs/SESSION_HANDOFF.md',
              PROJECT/'research_docs/CHANGELOG.md',out/'README.md']:
