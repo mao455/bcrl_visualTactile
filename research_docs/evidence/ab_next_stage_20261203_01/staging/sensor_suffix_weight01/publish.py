@@ -16,7 +16,7 @@ def copy(source):
  receipts.append(dict(source=str(source),source_snapshot_sha256=hashlib.sha256(payload).hexdigest(),published=str(dest.relative_to(out)),published_sha256=sha256(dest),snapshot_utc=time.time(),transformation='CSV newline normalization only' if source.suffix=='.csv' else 'identity or gzip'))
 for folder in [ROOT/'staging/sensor_suffix_weight01',ROOT/'sensor_takeover01_feature_gpu_gate01']+[ROOT/f'sensor_suffix_weight01_local_{r}_e60_attempt01' for r in 'AB']:
  for path in sorted(folder.rglob('*')):copy(path)
-for pattern in ['sensor_suffix_weight01*.json','sensor_takeover01_feature*.json']:
+for pattern in ['sensor_suffix_weight01*.json','sensor_takeover01_feature*.json','development_matrix_v7.*']:
  for path in sorted(ROOT.glob(pattern)):copy(path)
 for path in sorted((ROOT/'staging').glob('sensor_suffix_weight01*.log')):copy(path)
 for path in [ROOT/'staging/sensor_takeover01/prepare_feature_gpu_gate.py',ROOT/'staging/sensor_takeover01/feature_gpu_gate.py',ROOT/'staging/sensor_takeover01/feature_gpu_gate01.log']:copy(path)
@@ -42,6 +42,8 @@ if a.phase=='complete':
   if r['phase']=='all':
    t=r['observation_to_next_observation_s'];summary+=f"{r['role']}完整暖态循环p50/p95 {t['p50']*1000:.2f}/{t['p95']*1000:.2f}ms。"
  summary+=f"开发owner并集{d['owner_union_s']/60:.3f}分钟，全部回收。\n\n"
+ for row in d['summaries']:summary+=f"{row['role']}失败阶段{row['failures']}；同125池单位权重参照配对{row['paired']}。\n\n"
+ summary+='加权后新后缀条件拟合改善，6验证没有普遍改善；离线拟合与完整自主收益分开报告。冻结输入缓存整轮比较仍待独立决定。\n\n'
 summary+='冻结197输入缓存仅隔离候选：实际4条不等长历史×A/B、各6次丢弃临时CUDA更新，命令最大差1.1921e-7rad；参数最大差A1.56e-6/B3.99e-6，非逐值等价。局部更新含传输/同步A0.272→0.051秒、B0.235→0.048秒，另需建缓存0.971/0.751秒；排除整轮验证与准备，不称整轮加速。生产未安装，本次训练仍原冻结循环状态复用路径。\n\n'
 summary+='仿真前端A10/B20Hz、反馈/动作60Hz、物理120Hz不代表墙钟实时。最终291203200–231仍封存，80–90%未实现，新基线取消。原正式A/B及全部候选/数据/失败保留，发布代码、轻量数值及实际回执；权重/RGB-D/HDF5/视频/缓存留本机。\n\n'
 for path in [PROJECT/'AGENTS.md',PROJECT/'research_docs/SESSION_HANDOFF.md',PROJECT/'research_docs/CHANGELOG.md',out/'README.md']:

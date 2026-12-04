@@ -16,6 +16,7 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "ab_frozen_feature_training": ("train", "tools.ab_frozen_feature_training", []),
     "ab_sensor_suffix_weight": ("train", "tools.ab_sensor_suffix_weight", []),
     "ab_sensor_teacher_takeover": ("dagger", "tools.ab_sensor_teacher_takeover", []),
     "ab_sensor_teacher_nominal": ("train", "tools.ab_sensor_teacher_nominal", []),

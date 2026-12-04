@@ -1379,6 +1379,12 @@ def residual_train(root, *, smoke=False, probe=False):
     s,v,data,records,model,configuration,lease=residual_setup(root,smoke=smoke)
     from .frozen_local_history import configure as configure_frozen_history
     frozen_history_reuse=configure_frozen_history(v.get('frozen_local_history_reuse'),model,configuration)
+    frozen_feature_request=v.get('frozen_local_feature_cache')
+    if frozen_feature_request is not None:
+        from .frozen_local_feature_cache import validate as validate_frozen_features
+        if not frozen_history_reuse:raise ValueError('Frozen local feature caching requires the explicit frozen-core training path')
+        validate_frozen_features(model,frozen_feature_request)
+        configuration['frozen_local_feature_cache']=copy.deepcopy(frozen_feature_request)
     from .fresh_recovery import fresh_recovery_plan,fresh_recovery_exposure
     fresh_weighting,fresh_masks,fresh_population=fresh_recovery_plan(data,v,records)
     if (configuration.get('fresh_recovery_weighting')!=fresh_weighting
@@ -1418,6 +1424,15 @@ def residual_train(root, *, smoke=False, probe=False):
     window=(ResidualTickWindow(v['tick_window_contract']) if v.get('tick_window_contract') else None)
     device=next(model.parameters()).device
     ids=probe_ids if probe else data['splits']['train']
+    frozen_features=None
+    if frozen_feature_request is not None:
+        from .frozen_local_feature_cache import build as build_frozen_features,forward as forward_frozen_features
+        frozen_features,cache_receipt=build_frozen_features(model,{i:records[i] for i in ids},lease,frozen_feature_request,
+            progress=lambda row:atomic_json(root/'frozen_local_feature_progress.json',row))
+        cache_receipt.update(data_sha256=sha256(root/'state_data/data.json'),nominal_index_sha256=sha256(root/'nominal/index.json'),
+            initialized_configuration_sha256=sha256(out/'configuration.json'),source='Validated immutable residual_setup records and frozen inherited parameters',
+            deployment_uses_cache=False,persistent_cache_reused=False)
+        atomic_json(root/'frozen_local_feature_receipt.json',cache_receipt)
     vals=data['splits']['validation'] if v.get('fresh_data_contract') else data['splits']['validation'][:4]
     devs=data['splits'].get('correction_dev',[])
     strata=data.get('sampling_strata') if not disposable else None
@@ -1606,7 +1621,11 @@ def residual_train(root, *, smoke=False, probe=False):
                     if not frozen_history_reuse and getattr(model,'history_contract',None) and supervised.any() and (window is None or history_dirty):
                         state=residual_prefix_state(model,prefix_inputs)
                         history_dirty=False
-                    raw,state=model(inputs,state)
+                    if frozen_features is None:
+                        raw,state=model(inputs,state)
+                    else:
+                        raw=forward_frozen_features(model,frozen_features,selected_ids,start,end,inputs['valid'])
+                        state={}  # Parent states are already represented by each full causal source replay.
                     gate=residual_aux(selected,start,end,'gate',device)&inputs['valid']
                     compose_args=(residual_aux(selected,start,end,'base',device),raw,gate,
                         torch.stack([r['limits'] for r in selected]).to(device)[:,None])
