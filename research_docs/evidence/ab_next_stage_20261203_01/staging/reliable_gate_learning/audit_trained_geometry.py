@@ -24,8 +24,8 @@ def audit(variant):
    full_log=json.loads((p/'native_inference_timing.json').read_text())
    log=full_log[key];n=result['steps'];samples=log['rows']
    assert len(samples)==n and [v['tick'] for v in samples]==list(range(n))
-   from visuotactile.local_feedback_adapter import CENTER_PROFILE
-   conditions=torch.tensor([x['condition'] for x in samples]);gates=measured_gate(conditions,CENTER_PROFILE).numpy()
+   from visuotactile.local_feedback_adapter import RELIABLE_PROFILE
+   conditions=torch.tensor([x['condition'] for x in samples]);gates=measured_gate(conditions,RELIABLE_PROFILE).numpy()
    assert ((gates>=0)&(gates<=1)).all()
    calibration=log['calibration'];bridge=ActorBridge(calibration)
    estimated=np.asarray([x['object_est'] for x in samples]);stale=np.asarray([x['quality']['stale_ticks'] for x in samples])
@@ -44,7 +44,7 @@ def audit(variant):
       gate_positive_ticks=int((gates>0).sum()),gate_full_ticks=int((gates==1).sum()),
       reinitialization_attempts=[x['quality']['reinitialization_attempt'] for x in samples if 'reinitialization_attempt' in x['quality']],
       gate_first_tick=int(np.flatnonzero(gates>0)[0]) if (gates>0).any() else None,
-      gate_scope='Reconstructed from every actual online52 condition using deployed measured_gate; no truth gate',
+      gate_scope='Reconstructed from every actual online52 condition using deployed RELIABLE_PROFILE; no truth gate', gate_profile=RELIABLE_PROFILE,
       near60_rotation_deg=stat(angles[near]),lost_ticks=sum(lost),max_stale=int(stale.max()),estimator_wall_s=stat(times))
    rows.append(row)
    for name,values in [('errors',errors),('angles',angles),('near_errors',errors[near]),('stale',stale),('times',times)]:groups[role,cohort][name].extend(values)
