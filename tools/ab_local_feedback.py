@@ -34,6 +34,12 @@ def gate(root,role):
  if v.get('recorded_shadow_supervision') is not None:
   assert record['shadow_supervision_mask'].any() and not (record['shadow_supervision_mask']&record['executed_supervision_mask']).any()
   assert torch.equal(record['target'][record['executed_supervision_mask']],original_record['target'][record['executed_supervision_mask']])
+ if v.get('sensor_teacher_supervision') is not None:
+  assert cfg['teacher_supervision']=='unexecuted_sensor_conditioned_teacher_on_original_executed_mask'
+  assert torch.equal(record['sensor_teacher_supervision_mask'],original_record['supervision_mask'])
+  assert torch.equal(record['executed_target_retained'],original_record['target'])
+  mask=record['sensor_teacher_supervision_mask'];assert (record['target'][mask]!=original_record['target'][mask]).any()
+  assert torch.equal(record['target'][~mask],original_record['target'][~mask])
  assert all(torch.equal(value.cpu(),model.state_dict()[key].cpu()) for key,value in saved['model'].items())
  assert all(p.requires_grad==name.startswith('local_feedback_adapter.') for name,p in model.named_parameters())
  with lease.block():
@@ -104,6 +110,7 @@ def gate(root,role):
   temporary_updates=updates,formal_updates=0,no_gate_checkpoint_saved=True,serial_cache_errors=errors,serial_cache_exact=exact,
   history_gpu_checks=history_gpu_checks,
   recorded_suggestion_ticks=int(record.get('shadow_supervision_mask',torch.zeros_like(record['supervision_mask'])).sum()),
+  sensor_teacher_unexecuted_ticks=int(record.get('sensor_teacher_supervision_mask',torch.zeros_like(record['supervision_mask'])).sum()),
   training_supervision_contract=cfg.get('teacher_supervision'),
   serial_cache_comparison='Original immutable nominal payload; explicit training-only suggestion overlay is separately checked'))
  print(json.dumps(dict(passed=True,role=role,identity=identity)))

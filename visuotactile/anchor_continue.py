@@ -1282,6 +1282,14 @@ def residual_setup(root, *, selected=False, smoke=False):
         configuration['supervision_mask_sha256']=supervision_mask_sha256(records)
         configuration['teacher_supervision']='executed_u_expert_suffix_plus_recorded_unexecuted_teacher_prefix_suggestions'
         configuration['history']='Full actual observed histories; executed expert suffix plus explicitly separate unexecuted teacher suggestions on registered reliable student prefixes; original transition control authority preserved'
+    if v.get('sensor_teacher_supervision') is not None:
+        if (v.get('local_feedback_adapter') is None or v.get('recorded_shadow_supervision') is not None
+                or v.get('fresh_recovery_weighting') is not None or v.get('recovery_prefix') is not None):
+            raise ValueError('Sensor teacher targets require an isolated frozen-core local-head contrast')
+        from .sensor_target_supervision import attach as attach_sensor_targets
+        configuration['sensor_teacher_supervision_audit']=attach_sensor_targets(records,data,v['sensor_teacher_supervision'],v['sensor_geometry'])
+        configuration['teacher_supervision']='unexecuted_sensor_conditioned_teacher_on_original_executed_mask'
+        configuration['history']='Actual causal recorded history; original mask unchanged; training targets are unexecuted sensor-conditioned current teacher means, with no random action delay; original executed targets retained separately'
     from .fresh_recovery import fresh_recovery_plan
     fresh_weighting,_,fresh_population=fresh_recovery_plan(data,v,records)
     if fresh_weighting is not None:
