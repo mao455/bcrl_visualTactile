@@ -16,6 +16,8 @@ import time
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENTRIES = {
+    "ab_sensor_teacher_capture": ("prepare", "tools.ab_sensor_teacher_capture", []),
+    "ab_sensor_thread_gate": ("prepare", "tools.ab_sensor_thread_gate", []),
     "ab_sensor_targets": ("train", "tools.ab_sensor_targets", []),
     "ab_reinitialized_local": ("train", "tools.ab_reinitialized_local", []),
     "ab_shadow_supervision": ("train", "tools.ab_shadow_supervision", []),

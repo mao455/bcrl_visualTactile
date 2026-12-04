@@ -4,7 +4,7 @@ from pathlib import Path
 from tools.ab_next_stage import ROOT,PROJECT,read
 from visuotactile.compact import sha256
 from visuotactile.training_resources import atomic_json
-stage=ROOT/'staging/sensor_thread_runtime';summary=read(ROOT/'sensor_target_r04_audit_v1/summary.json')
+stage=ROOT/'staging/sensor_thread_runtime';summary=read(ROOT/'reliable_local_r04_audit_v1/summary.json')
 assert summary['complete'] and summary['all_attempts_reaped']
 assert read(ROOT/'sensor_lane_executor_cpu_gate01/result.json')['passed']
 for p in Path('/proc').iterdir():

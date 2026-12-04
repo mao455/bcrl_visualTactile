@@ -36,11 +36,11 @@ if audit:
    assert not values['expert_shadow_command'].any();np.savez_compressed(out/p.relative_to(ROOT)/'authority_inputs.npz',**values)
  for p in auditpath.parent.glob('*'):
   if p.is_file():copy(p)
-for name in ['reliable_local_r04_training_complete.json','reliable_local_r04_online_geometry_audit.json','reliable_local_r04_learning_transition01.json','reliable_local_r04_eval_transition01.json','reliable_local_r04_fit_cpu.json','reliable_fit_transition.json','reliable_geometry_audit_preexecution_fix.json']:
+for name in ['reliable_local_r04_training_complete.json','reliable_local_r04_online_geometry_audit.json','reliable_local_r04_learning_transition01.json','reliable_local_r04_eval_transition01.json','reliable_local_r04_fit_cpu.json','reliable_fit_transition.json','reliable_geometry_audit_preexecution_fix.json','sensor_teacher_stream_cpu_gate.json','sensor_teacher_collection_decision.json','development_matrix_v4.json','development_matrix_v4.csv','development_matrix_v4.md']:
  p=ROOT/name
  if p.exists():copy(p)
 for p in (ROOT/'staging/reliable_gate_learning').glob('*.py'):copy(p)
-for name in ['audit_reliable_fit.py','advance_reliable_fit.py','publish_reliable_results.py','sensor_teacher_collection_candidate.py','sensor_teacher_collection_candidate_v2.py','audit_sensor_teacher_capture.py']:
+for name in ['audit_reliable_fit.py','advance_reliable_fit.py','publish_reliable_results.py','sensor_teacher_collection_candidate.py','sensor_teacher_collection_candidate_v2.py','audit_sensor_teacher_capture.py','sensor_teacher_collection_candidate_v3.py','check_sensor_teacher_stream_cpu.py','prepare_sensor_teacher_collection.py','launch_sensor_teacher_collection.py','sensor_teacher_pool_candidate.py','build_development_matrix_v4.py','register_sensor_teacher_decision.py']:
  p=ROOT/'staging'/name
  if p.exists():copy(p)
 title='## 2026-12-04 传感质量门60轮学习完成，'+('32自主开发闭合' if audit else '32自主开发进行中')
@@ -59,7 +59,7 @@ if audit:
  summary+=f"自主开发owner并集{audit['owner_union_s']/60:.3f}分钟，全部回收。\n\n"
 else:summary+='两角色各16完整自主开发接续，按近期实测预计另15–25分钟；当前不报告尚未闭合的成功率。\n\n'
 summary+='A H24/K6、B真正H12/K3；仿真前端10/20Hz、反馈/动作60Hz、物理120Hz，不是墙钟实时。待用几何统计脚本复制时残留CENTER_PROFILE，已在执行前修正为实际RELIABLE_PROFILE并保留原稿；不影响原正确训练与部署代码。\n\n'
-summary+='实际传感条件专家示范采集与准入脚本仅隔离暂存、语法检查，尚未登记/派发新机会或准入数据；是否采集依据本轮完整自主结果。CPU线程运行时仍未安装，GPU验收须等所有科学owner回收。\n\n'
+summary+='本轮质量门不晋升：A1/16对中心门2/16，胜1负2；B1/16对3/16，胜1负3。全116历史CPU条件拟合验证新增范围手MSE约改善4.6–4.7%、全验证约1%，未转化为自主收益。依据完整结果，下一项先做8个新训练初态的实际传感条件专家示范诊断，成功且执行/传感/标签核验通过后才考虑学习，尚未派发或准入。暂存actor接口595帧真实历史CPU检查逐拍几何条件保持，不等于新专家执行。全部本轮owner回收后已启动隔离CUDA线程调度验收；生产运行时仍未安装，无端到端提速结论。\n\n'
 summary+='80–90%未实现，最终291203200–231继续封存。正式原A/B及全部候选、源数据和失败保留；代码、轻量数值与完整实际更新回执发布大仓，权重/HDF5/RGB-D/视频/缓存留本机。\n\n'
 for name in ['AGENTS.md','research_docs/SESSION_HANDOFF.md','research_docs/CHANGELOG.md']:
  p=PROJECT/name
