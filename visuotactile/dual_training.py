@@ -340,35 +340,8 @@ def train_backend(c,*,resume=None,max_updates=None,device='cuda'):
 
 @torch.no_grad()
 def evaluate(c,*,checkpoint=None,device='cuda',limit=None):
-    pool=Pool(c['manifest']);model,_=load_frontend(c,checkpoint,device)
-    metrics=dict(full_h_error2=0.,full_h_channels=0,execution_error2=0.,execution_channels=0)
-    for i in pool.ids('validation')[:1 if c.get('smoke_ticks') else None]:
-        tr=pool.trajectory(i);d=tr.data;n=min(len(tr),limit or c.get('smoke_ticks',len(tr)))
-        generator=torch.Generator(device=device).manual_seed(c['seed'])
-        if c['method']=='visual_history_b':
-            from .visual_history_b.features import load_or_build
-            features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=n),device)
-            cond,_,_=model.encode(move(d,device),features,stop=n)
-            for t in range(0,n,3):
-                pred=model.predict(cond[t:t+1],torch.randn(1,12,29,device=device,generator=generator)).cpu()
-                truth,valid,_=action_windows(d,[t],12)
-                for name,m in [('full_h',valid),('execution',valid&(torch.arange(12)[None]<min(3,n-t)))]:
-                    metrics[name+'_error2']+=float(((pred-truth).square()*m[...,None]).sum());metrics[name+'_channels']+=int(m.sum())*29
-        else:
-            from .implicitrdp_fp.data import sample,collate
-            for r in range(0,n,6):
-                noise=torch.randn(1,16,44,device=device,generator=generator);slow=None
-                for j in range(min(6,n-r)):
-                    b=collate([sample(tr,r,known_until=r+j)],device)
-                    if slow is None:slow=model.slow(model.normalize_inputs(b))
-                    pred=model.predict(b,noise,slow).cpu()[0,:,:29]+d['q'][r]
-                    truth,valid,index=action_windows(d,[r],16,offset=-1)
-                    # Full remaining horizon uses ONLY forces available now; slot0 is never a real-time score.
-                    m=valid[0]&(index[0]>=r+j);err=(pred-truth[0]).square()
-                    metrics['full_h_error2']+=float((err*m[:,None]).sum());metrics['full_h_channels']+=int(m.sum())*29
-                    metrics['execution_error2']+=float(err[1+j].sum());metrics['execution_channels']+=29
-    return {**metrics,**{name+'_mse_rad2':metrics[name+'_error2']/max(1,metrics[name+'_channels']) for name in ('full_h','execution')},
-            'scope':'offline development validation; no success-rate claim'}
+    from .dual_offline_evaluation import evaluate as offline_evaluate
+    return offline_evaluate(c,checkpoint=checkpoint,device=device,limit=limit)
 
 
 @torch.no_grad()

@@ -110,3 +110,12 @@ OMP_NUM_THREADS=2 CUBLAS_WORKSPACE_CONFIG=:4096:8 .venv_isaacsim/bin/python -m t
 完整评估使用固定已打开的4个训练初态和8个开发初态，直到原生成功、物理失败或原生超时；`--full-episode`拒绝`--ticks`。B前端阶段另加`--frontend-only`，正式完整策略必须有匹配反馈权重。报告原生严格成功、held12、60mm、15mm、首子目标、阶段失败、首次偏离筛查、执行时延及训练/开发差异。偏离筛查仅诊断，不调用教师。
 
 进度见`outputs/formal_20261206/status.json`与各线`progress.json`、`backend_progress.json`、`curve.jsonl`。记录实际更新、源拍曝光和优化器前系数、损失、梯度、显存及滚动时间估计。FP采用4个CPU预取进程；B冻结DINO按两帧一组使用相同六图kernel，视觉条件向量批处理并在窗口微批后只反传历史一次。数学目标与数据覆盖不变。B名义DDIM批处理候选未通过命令数值门禁，保持串行。确定性训练用相同形状的3×4平均池化替代可整除的18×32→6×8自适应平均池化；真实B断点续训与不中断两次更新参数逐值一致。
+
+进度汇总与实际权重审计（CPU，只读模型/曲线）如下。报告仅在固定里程碑的权重身份、完整原生回合与执行误差都通过时标记完成；不会因调度器写出complete便宣布训练完成。
+
+```bash
+.venv_isaacsim/bin/python -m tools.tight_formal_report --watch
+OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m tools.tight_weight_audit --checkpoint outputs/visual_history_b/frontend.pt
+```
+
+汇总覆盖写入`outputs/formal_20261206/report.md`和`summary.json`，包括暖态速度、剩余训练计算量、固定训练/开发初态对照及阶段失败。调度器有独占锁和遗留子进程检查；重启前须确认原owner与其训练/评估子进程已退出。单线工程异常会保留断点并继续另一独立方法，失败不会标成完成。离线验证完整保留masked前缀上的计划时钟：全H评分只计合法刷新对应的连续专家段，执行槽评分计每个合法当前动作，接管不重置K游标；FP预测输入不含监督标签或未来力。

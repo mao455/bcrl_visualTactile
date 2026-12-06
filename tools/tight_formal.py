@@ -1,18 +1,50 @@
 """Durable, sequential formal training and fixed complete development evaluations."""
-import argparse,fcntl,json,math,os,subprocess,sys,time
+import argparse,fcntl,json,math,os,signal,subprocess,sys,time
 from pathlib import Path
 import torch
 from visuotactile.dual_data import ROOT,path,atomic_json,Pool
 from visuotactile.dual_training import load_config,identity
+from tools.tight_formal_report import evaluation_summary, milestone_metadata
 
 
 class InfrastructureFailure(RuntimeError):pass
 
 
+def process_identity(pid):
+    """Linux PID plus start tick; prevents confusing PID reuse with our child."""
+    try:
+        proc=Path('/proc')/str(pid)
+        stat=(proc/'stat').read_text().rsplit(')',1)[1].split()
+        if stat[0]=='Z':return None
+        return dict(pid=int(pid),start_tick=int(stat[19]),command=(proc/'cmdline').read_bytes().replace(b'\0',b' ').decode(),cwd=str((proc/'cwd').resolve()))
+    except (FileNotFoundError,ProcessLookupError,PermissionError):return None
+
+
+def require_child_exited(status):
+    pid=status.get('child_pid')
+    live=process_identity(pid) if pid else None
+    if live and live['cwd']==str(ROOT) and '-m tools.tight_project ' in live['command']:
+        recorded=status.get('child_start_tick')
+        if recorded is None or recorded==live['start_tick']:
+            raise RuntimeError(f'Previous project child {pid} is still running; refusing a duplicate training/evaluation owner')
+
+
+def verify_evaluation(result,front,back=None):
+    summary=evaluation_summary(result)
+    if not summary['complete'] or not summary['execution_verified']:return False
+    metadata=milestone_metadata(front)
+    if not metadata or summary['frontend_sha256']!=metadata['sha256']:return False
+    if back is not None:
+        metadata=milestone_metadata(back)
+        if not metadata or summary['backend_sha256']!=metadata['sha256']:return False
+        if metadata['identity'].get('frontend_sha256')!=summary['frontend_sha256']:return False
+    return True
+
+
 def checkpoint(c,stage):
     file=path(c['output'])/(stage+'.pt')
     if not file.exists():return dict(epoch=0,updates=0,position=0)
-    s=torch.load(file,map_location='cpu',weights_only=False)
+    s=torch.load(file,map_location='cpu',weights_only=False,mmap=True)
     wanted=identity(c,stage)
     if stage=='backend':
         from visuotactile.dual_data import sha256
@@ -31,7 +63,9 @@ def gpu():
 class Owner:
     def __init__(self,root):
         self.root=path(root);self.root.mkdir(parents=True,exist_ok=True)
-        self.lock=(self.root/'owner.lock').open('w');fcntl.flock(self.lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        self.lock=(self.root/'owner.lock').open('a+');fcntl.flock(self.lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if (self.root/'status.json').exists():require_child_exited(json.loads((self.root/'status.json').read_text()))
+        self.lock.seek(0);self.lock.truncate()
         self.lock.write(str(os.getpid()));self.lock.flush();self.status={};self.history=json.loads((self.root/'stages.json').read_text()) if (self.root/'stages.json').exists() else []
     def update(self,**kwargs):
         self.status.update(kwargs,owner_pid=os.getpid(),utc=time.time());atomic_json(self.root/'status.json',self.status)
@@ -39,16 +73,21 @@ class Owner:
         env=dict(os.environ,OMP_NUM_THREADS='2',MKL_NUM_THREADS='2',PYTHONUNBUFFERED='1',CUBLAS_WORKSPACE_CONFIG=':4096:8');log=self.root/(name+'.log')
         started=time.time();previous=None;rate=None;idle=0.;progress_file=path(c['output'])/('backend_progress.json' if stage=='backend' else 'progress.json')
         with log.open('a') as stream:
-            child=subprocess.Popen([sys.executable,'-m','tools.tight_project',*args],cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT)
-            self.update(state='running',task=name,child_pid=child.pid,log=str(log.relative_to(ROOT)),started=started)
+            child=subprocess.Popen([sys.executable,'-m','tools.tight_project',*args],cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
+            self.child=child
+            child_identity=process_identity(child.pid)
+            self.update(state='running',task=name,child_pid=child.pid,child_start_tick=child_identity['start_tick'] if child_identity else None,log=str(log.relative_to(ROOT)),started=started,progress={})
             while child.poll() is None:
                 info=gpu();progress={}
                 if training and progress_file.exists():
-                    progress=json.loads(progress_file.read_text());speed=progress.get('step_seconds',0)
+                    progress=json.loads(progress_file.read_text())
+                    if progress.get('utc',0)<started:
+                        progress={}
+                    speed=progress.get('step_seconds',0)
                     now=time.time()
-                    if previous and progress['updates']>previous[1]:
+                    if previous and progress.get('updates',0)>previous[1]:
                         measured=(now-previous[0])/(progress['updates']-previous[1]);rate=measured if rate is None else .25*measured+.75*rate
-                    previous=(now,progress.get('updates',0))
+                    previous=(now,progress['updates']) if progress.get('updates') else None
                     progress['approximate_remaining_stage_seconds']=(rate or speed)*progress.get('remaining_updates',0)
                     utilization=info.get('utilization_percent',65)
                     if utilization>70:idle=min(2.,idle+.08)
@@ -66,14 +105,16 @@ class Owner:
             retryable=any(x in text for x in ('CUDA out of memory','DataLoader worker','ConnectionError','Connection reset','Resource temporarily unavailable')) or child.returncode in (-9,-11)
             error=InfrastructureFailure if retryable else RuntimeError
             raise error(f'{name} exited {child.returncode}: {text[-2000:]}')
-        self.update(state='stage_complete',child_pid=None)
+        self.child=None
+        self.update(state='stage_complete',child_pid=None,child_start_tick=None)
     def evaluate(self,c,stage,epoch):
         method=c['method'];out=path(c['output'])/f'evaluations/{stage}_epoch_{epoch:04d}'
+        front=path(c['output'])/(f'frontend_epoch_{epoch:04d}.pt' if stage=='frontend' else 'frontend.pt')
+        back=path(c['output'])/f'backend_epoch_{epoch:04d}.pt' if stage=='backend' else None
         if (out/'result.json').exists():
             result=json.loads((out/'result.json').read_text())
-            if result.get('software_complete') and result.get('complete_native_episodes'):return
-            raise ValueError('Existing evaluation is incomplete')
-        front=path(c['output'])/(f'frontend_epoch_{epoch:04d}.pt' if stage=='frontend' else 'frontend.pt')
+            if verify_evaluation(result,front,back):return
+            raise ValueError('Existing evaluation is incomplete, lacks execution verification, or has a different checkpoint identity')
         args=['evaluate','--method',method,'--checkpoint',str(front),'--full-episode','--num-envs','2','--evaluation-output',str(out)]
         if method=='visual_history_b':
             if stage=='frontend':args+=['--frontend-only']
@@ -85,7 +126,7 @@ class Owner:
                 if attempt==2:raise
                 time.sleep(30)
         result=json.loads((out/'result.json').read_text())
-        if not result.get('software_complete') or not result.get('complete_native_episodes'):raise RuntimeError('No full-episode evaluation result')
+        if not verify_evaluation(result,front,back):raise RuntimeError('Full evaluation/registration/checkpoint/execution verification failed')
     def train_stage(self,c,stage):
         method=c['method'];p=Pool(c['manifest']);n=len(p.ids('train')) if method=='visual_history_b' else sum(int(p.records[i]['supervision_mask'].sum()) for i in p.ids('train'))
         steps=n if stage=='backend' else math.ceil(n/c['effective_batch'])
@@ -111,15 +152,33 @@ class Owner:
 def main():
     parser=argparse.ArgumentParser(__doc__);parser.add_argument('--output',default='outputs/formal_20261206');parser.add_argument('--method',choices=['all','visual_history_b','implicitrdp_fp'],default='all');a=parser.parse_args()
     owner=Owner(a.output)
+    failures={}
+    def interrupted(signum,frame):
+        raise InterruptedError(f'Owner received signal {signum}')
+    signal.signal(signal.SIGTERM,interrupted)
     try:
         for method in ['visual_history_b','implicitrdp_fp']:
             if a.method not in ('all',method):continue
-            c=load_config(f'configs/{method}.json');owner.train_stage(c,'frontend')
-            if method=='visual_history_b':
-                owner.run('visual_history_b_prepare_backend',['prepare','--method',method,'--stage','backend'],c,'backend')
-                owner.train_stage(c,'backend')
-        owner.update(state='complete',child_pid=None)
+            try:
+                c=load_config(f'configs/{method}.json');owner.train_stage(c,'frontend')
+                if method=='visual_history_b':
+                    owner.run('visual_history_b_prepare_backend',['prepare','--method',method,'--stage','backend'],c,'backend')
+                    owner.train_stage(c,'backend')
+            except (InterruptedError,KeyboardInterrupt):raise
+            except Exception as e:
+                failures[method]=repr(e)
+                owner.update(state='method_failed',method_failures=failures,error=repr(e))
+                # Independent method can proceed; invalid experiments are never
+                # silently declared complete or reinitialized with new parameters.
+        owner.update(state='engineering_failure' if failures else 'complete',child_pid=None,method_failures=failures)
+        if failures:raise RuntimeError(str(failures))
     except BaseException as e:
-        owner.update(state='engineering_failure',error=repr(e));raise
+        child=getattr(owner,'child',None)
+        if child is not None and child.poll() is None:
+            os.killpg(child.pid,signal.SIGTERM)
+            try:child.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid,signal.SIGKILL);child.wait()
+        owner.update(state='engineering_failure',child_pid=None,error=repr(e));raise
 
 if __name__=='__main__':main()

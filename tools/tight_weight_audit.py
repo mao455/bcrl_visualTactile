@@ -1,5 +1,5 @@
 """Actual source/slot coefficients before clipping/Adam; no learning or new data."""
-import json,math
+import json,math,gc
 import torch
 from visuotactile.dual_data import Pool
 from visuotactile.dual_temporal import action_windows,overlap_weights
@@ -17,7 +17,15 @@ def audit():
         _,v,ix=action_windows(d,a,16,offset=-1);nxt=ix+1;fv=d['force_valid'][nxt.clamp(0,len(tr)-1)]&v[...,None]&(nxt<len(tr))[...,None]&(nxt>=0)[...,None]
         m=torch.cat((v[...,None].expand(-1,-1,29),fv),-1)
         sources[i]=(ix,m,len(tr));base.extend((i,j) for j in range(len(a)));masks.extend(m.sum((1,2)).tolist())
-    torch.manual_seed(42);deck=torch.randperm(len(base)).tolist();weights={i:torch.zeros(n,44,dtype=torch.float64) for i,(_,_,n) in sources.items()}
+    from visuotactile.dual_training import load_config,make_model
+    torch.manual_seed(2026111401);model=make_model(load_config('configs/visual_history_b.json'));del model;gc.collect()
+    bdeck=torch.randperm(len(ids)).tolist();realized_old=[]
+    for start in range(0,len(ids),2):
+        selected=bdeck[start:start+2]
+        for index in selected:
+            n=int(p.records[ids[index]]['supervision_mask'].sum());realized_old.extend([1/(steps*len(selected)*n)]*n)
+    torch.manual_seed(42);model=make_model(load_config('configs/implicitrdp_fp.json'));del model;gc.collect()
+    deck=torch.randperm(len(base)).tolist();weights={i:torch.zeros(n,44,dtype=torch.float64) for i,(_,_,n) in sources.items()}
     for start in range(0,len(deck),64):
         selected=deck[start:start+64];den=sum(masks[k] for k in selected)
         for k in selected:
@@ -28,11 +36,38 @@ def audit():
         t=torch.as_tensor(a,dtype=torch.float64);return dict(min=float(t.min()),max=float(t.max()),mean=float(t.mean()),ratio=float(t.max()/t.min()))
     fp=torch.cat([w[w[:,:29].sum(-1)>0] for w in weights.values()]);force=fp[:,29:];force=force[force>0]
     return dict(histories=len(ids),effective_source_actions=total,b_steps_per_epoch=steps,
-        b_old_epoch_objective_source_coefficient=summary(old),b_new_epoch_objective_source_coefficient=summary(new),
+        b_old_expected_epoch_objective_source_coefficient=summary(old),b_old_realized_first_epoch_source_coefficient=summary(realized_old),b_old_tail_history=ids[bdeck[-1]],b_new_epoch_objective_source_coefficient=summary(new),
         b_update_coefficient=steps/total,b_formula='L_batch=(ceil(N_histories/2)/N_actions)*sum_windows,sum_slots mask/count_s*(0.5 mean_arm e2+0.5 mean_hand e2); mean of ALL epoch batches = global action mean; tail uses SAME denominator',
         b_overlap_count=summary(overlap),fp_first_shuffle_action_channel_sum_update_coefficient=summary(fp[:,:29].flatten()),
         fp_first_shuffle_force_channel_sum_update_coefficient=summary(force),
-        fp_principle='author valid-channel masked v-MSE; no inverse overlap correction; whole effective batch denominator; actual training shuffle depends on model initialization RNG',
+        fp_principle='author valid-channel masked v-MSE; no inverse overlap correction; whole effective batch denominator; first epoch shuffle includes exact model initialization RNG consumption',
         limitation='coefficients before gradient clipping/Adam; nonlinear updates and changing parameters cannot be represented as a single fixed weighted regression')
 
-if __name__=='__main__':print(json.dumps(audit(),indent=2))
+def actual_b_checkpoint(filename):
+    s=torch.load(filename,map_location='cpu',weights_only=False,mmap=True)
+    c=s['identity']['config']
+    if c['method']!='visual_history_b' or s['identity']['stage']!='frontend':
+        raise ValueError('Expected a B frontend recovery checkpoint with exposure')
+    p=Pool(c['manifest']);ids=p.ids('train');total=sum(int(p.records[i]['supervision_mask'].sum()) for i in ids)
+    expected=math.ceil(len(ids)/c['effective_batch'])/total
+    values=[];visits=[];invalid=[]
+    for i in ids:
+        m=p.records[i]['supervision_mask'];e=s['exposure'][i];v=e['first_slot'][m];a=e['action_coefficient'][m]
+        values.append(a[v>0]/v[v>0]);visits.append(v);invalid.append(e['action_coefficient'][~m])
+        if not torch.equal(e['optimizer_updates'][m],v):raise ValueError('Source optimization exposure differs from complete-history visits')
+    a=torch.cat(values);v=torch.cat(visits);bad=torch.cat(invalid)
+    if not len(a):raise ValueError('No actual optimizer exposure')
+    error=float((a-expected).abs().max())
+    if error>2e-10 or (bad.numel() and bad.abs().max()!=0):raise ValueError('Actual source coefficient mismatch')
+    return dict(epoch=s['epoch'],updates=s['updates'],position=s['position'],source_actions=total,
+                minimum_visits=int(v.min()),maximum_visits=int(v.max()),
+                per_visit_coefficient_min=float(a.min()),per_visit_coefficient_max=float(a.max()),
+                expected_per_visit_coefficient=expected,maximum_error=error,invalid_source_coefficient=0,
+                scope='actual accumulated pre-clipping/Adam source coefficients; not inferred from history lengths')
+
+
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(__doc__);parser.add_argument('--checkpoint')
+    args=parser.parse_args()
+    print(json.dumps(actual_b_checkpoint(args.checkpoint) if args.checkpoint else audit(),indent=2))
