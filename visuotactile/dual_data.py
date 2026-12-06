@@ -186,6 +186,16 @@ class Trajectory:
     def __len__(self):
         return len(self.data['time'])
 
+    def rgb(self,ticks):
+        """RGB-only read avoids decompressing unused depth for the FP branch."""
+        ticks=[int(t) for t in ticks]
+        if any(t<0 or t>=len(self) for t in ticks):raise IndexError('Invalid real RGB tick')
+        if hasattr(self,'rgb_memmap'):
+            return torch.from_numpy(np.asarray(self.rgb_memmap[ticks]).copy())
+        with h5py.File(self.source,'r') as f:
+            frames=f['episodes'][self.entry['episode']]['frames/rgb_u8']
+            return torch.stack([torch.from_numpy(frames[t]) for t in ticks])
+
     def frame(self, tick):
         if not 0<=tick<len(self):
             raise IndexError('No negative wrap or invented future frame')

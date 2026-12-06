@@ -1,5 +1,5 @@
 """Finite, resumable trainers for the two separate Tight-Insertion methods."""
-import copy,hashlib,json,math,random
+import copy,hashlib,json,math,random,time,os
 from collections import OrderedDict
 from pathlib import Path
 import numpy as np
@@ -13,7 +13,7 @@ from .models.vendor.ema_model import EMAModel
 def move(value,device):
     if isinstance(value,dict):return {k:move(v,device) for k,v in value.items()}
     if isinstance(value,(list,tuple)):return type(value)(move(v,device) for v in value)
-    return value.to(device) if isinstance(value,torch.Tensor) else value
+    return value.to(device,non_blocking=True) if isinstance(value,torch.Tensor) else value
 
 
 def model_version(method):
@@ -115,7 +115,21 @@ def save(file,payload):
     torch.save(payload,tmp);tmp.replace(file)
 
 
+def pace(c,work_seconds):
+    """Resource pacing changes wall clock only, never samples or optimizer math."""
+    setting=path(c['output'])/'resource_target.json'
+    ratio=float(json.loads(setting.read_text()).get('idle_ratio',0.)) if setting.exists() else 0.
+    delay=max(0.,min(2.,ratio))*work_seconds
+    if delay:time.sleep(min(delay,30.))
+    return delay
+
+
 def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
+    if c.get('deterministic',False):
+        os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG',':4096:8')
+        torch.use_deterministic_algorithms(True)
+        torch.backends.cudnn.benchmark=False
+        torch.backends.cudnn.deterministic=True
     if max_updates is not None and (type(max_updates) is not int or max_updates<1):raise ValueError('Positive finite update cap required')
     if stage=='backend':return train_backend(c,resume=resume,max_updates=max_updates,device=device)
     if not resume and (path(c['output'])/'frontend.pt').exists():raise FileExistsError('Existing run requires explicit --resume')
@@ -131,7 +145,8 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
     if c['method']=='implicitrdp_fp':
         for i in ids:base += [(i,int(t)) for t in pool.records[i]['supervision_mask'].nonzero().flatten()]
     else:base=ids
-    batch=c['effective_batch'];total_steps=c['epochs']*math.ceil(len(base)/batch)
+    batch=c['effective_batch'];steps_per_epoch=math.ceil(len(base)/batch);total_steps=c['epochs']*steps_per_epoch
+    source_actions=sum(int(pool.records[i]['supervision_mask'].sum()) for i in ids)
     def learning_rate_factor(step):
         if c['method']!='implicitrdp_fp':return 1.
         warm=min((step+1)/c['warmup_updates'],1.)
@@ -139,45 +154,60 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
         return warm*.5*(1+math.cos(math.pi*progress))
     scheduler=torch.optim.lr_scheduler.LambdaLR(opt,learning_rate_factor)
     exposure={i:{k:torch.zeros(len(pool.records[i]['time']),dtype=torch.long) for k in ('first_slot','future_slot','optimizer_updates')} for i in ids}
+    for i in ids:
+        exposure[i]['action_coefficient']=torch.zeros(len(pool.records[i]['time']),dtype=torch.float64)
+        exposure[i]['force_coefficient']=torch.zeros(len(pool.records[i]['time']),15,dtype=torch.float64)
     if resume:
-        saved=torch.load(path(resume),map_location=device,weights_only=False)
+        saved=torch.load(path(resume),map_location='cpu',weights_only=False)
         if saved['identity']!=fingerprint:raise ValueError('Resume configuration/data/model identity mismatch')
         model.load_state_dict(saved['model'],strict=True);averaged.load_state_dict(saved['ema'],strict=True)
         opt.load_state_dict(saved['optimizer']);scheduler.load_state_dict(saved['scheduler']);restore_rng(move(saved['rng'],'cpu'))
         epoch=saved['epoch'];position=saved['position'];updates=saved['updates'];deck=saved['deck']
         exposure=move(saved['exposure'],'cpu');ema.optimization_step=updates
+    path(c['output']).mkdir(parents=True,exist_ok=True)
     cache=OrderedDict();started_updates=updates;last_report={}
     def trajectory(i):
         if i not in cache:
             cache[i]=pool.trajectory(i)
-            if len(cache)>2:cache.popitem(last=False)
+            if len(cache)>131:cache.popitem(last=False)
         return cache[i]
     def snapshot():
         save(path(c['output'])/'frontend.pt',dict(identity=fingerprint,model=model.state_dict(),ema=averaged.state_dict(),
             optimizer=opt.state_dict(),scheduler=scheduler.state_dict(),rng=rng_state(),epoch=epoch,position=position,
             deck=deck,updates=updates,exposure=exposure,report=last_report))
+    prefetched=None;iterator=None
+    if c['method']=='implicitrdp_fp' and c.get('prefetch_workers',0):
+        from .dual_prefetch import loader
+        prefetched,sampler=loader(c['manifest'],base,batch,c['prefetch_workers'])
     while epoch<c['epochs']:
-        if deck is None:deck=torch.randperm(len(base)).tolist();position=0
+        if deck is None:deck=torch.randperm(len(base)).tolist();position=0;iterator=None
+        if prefetched is not None and iterator is None:
+            sampler.indices=deck[position:];iterator=iter(prefetched)
         selected=[base[x] for x in deck[position:position+batch]]
-        opt.zero_grad(set_to_none=True);loss_value=0.;micro=c['microbatch']
+        step_started=time.perf_counter();opt.zero_grad(set_to_none=True);loss_value=0.;micro=c['microbatch']
         if c['method']=='implicitrdp_fp':
             from .implicitrdp_fp.data import sample,collate
-            channel_mass=0
-            for i,t in selected:
-                d=trajectory(i).data;_,vm,ix=action_windows(d,[t],16,offset=-1)
-                nxt=ix+1;fv=d['force_valid'][nxt.clamp(0,len(d['time'])-1)]&vm[...,None]&(nxt<len(d['time']))[...,None]&(nxt>=0)[...,None]
-                channel_mass+=int(vm.sum())*29+int(fv.sum())
+            io_started=time.perf_counter()
+            cpu_batch=next(iterator) if iterator is not None else collate([sample(trajectory(i),t) for i,t in selected],'cpu')
+            io_seconds=time.perf_counter()-io_started
+            channel_mass=int(cpu_batch['target_valid'].sum())
+            action_sum=force_sum=action_mass=force_mass=0.
             for start in range(0,len(selected),micro):
-                part=selected[start:start+micro]
-                value=collate([sample(trajectory(i),t) for i,t in part],device)
+                value=move({k:v[start:start+micro] for k,v in cpu_batch.items()},device)
                 loss,parts=model.loss(value);factor=float(value['target_valid'].sum())/channel_mass
                 (loss*factor).backward();loss_value+=float(loss.detach())*factor
-                last_report={k:float(v) for k,v in parts.items()}
+                am=int(value['target_valid'][...,:29].sum());fm=int(value['target_valid'][...,29:].sum())
+                action_sum+=float(parts['action'])*am;force_sum+=float(parts['force'])*fm;action_mass+=am;force_mass+=fm
+            last_report=dict(action=action_sum/max(action_mass,1),force=force_sum/max(force_mass,1),valid_channels=channel_mass,input_wait_seconds=io_seconds)
             touched={}
-            for i,t in selected:
+            for batch_index,(i,t) in enumerate(selected):
                 exposure[i]['first_slot'][t]+=1
                 _,valid,index=action_windows(trajectory(i).data,[t],16,offset=-1)
                 source=index[valid];future=source[source!=t]
+                exposure[i]['action_coefficient'].scatter_add_(0,source,torch.full((len(source),),1/channel_mass,dtype=torch.float64))
+                fm=cpu_batch['target_valid'][batch_index,:,29:]
+                for slot in range(16):
+                    if fm[slot].any():exposure[i]['force_coefficient'][int(index[0,slot])]+=fm[slot].double()/channel_mass
                 exposure[i]['future_slot'].scatter_add_(0,future,torch.ones_like(future))
                 touched.setdefault(i,set()).update(source.tolist())
             for i,ticks in touched.items():exposure[i]['optimizer_updates'][list(ticks)]+=1
@@ -185,21 +215,26 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
             from .visual_history_b.features import load_or_build
             for i in selected:
                 tr=trajectory(i);d=move(tr.data,device)
-                limit=c.get('smoke_ticks');features=move(load_or_build(tr,path(c['output'])/'features',device,limit=limit),device)
-                stop=len(features['time']);conditions,_,_=model.encode(d,features,stop=stop)
+                limit=c.get('smoke_ticks');features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=limit),device)
+                stop=len(features['time']);conditions,_,_=model.encode(d,features,stop=stop,backend=False)
+                # Accumulate dL/dcondition across U-Net microbatches; traverse the
+                # recurrent observation graph ONCE, exactly the chain rule.
+                leaves=conditions.detach().requires_grad_(True)
                 anchors,weights,counts=overlap_weights(tr.data,12)
                 keep=anchors<stop;anchors=anchors[keep];weights=weights[keep]
                 # Each original source action has total weight one per full visit.
-                denominator=weights.sum().to(device)
+                denominator=source_actions/steps_per_epoch
                 for j in range(0,len(anchors),micro):
                     a=anchors[j:j+micro];truth,valid,_=action_windows(tr.data,a,12)
                     w=weights[j:j+micro].to(device);mass=(w*valid.to(device)).sum()
-                    loss=model.loss(conditions[a.to(device)],truth.to(device),valid.to(device),weight=w)
-                    factor=mass/denominator/len(selected)
-                    (loss*factor).backward(retain_graph=j+micro<len(anchors))
+                    loss=model.loss(leaves[a.to(device)],truth.to(device),valid.to(device),weight=w)
+                    factor=mass/denominator
+                    (loss*factor).backward()
                     loss_value+=float(loss.detach()*factor)
+                if leaves.grad is not None:conditions.backward(leaves.grad)
                 exposure[i]['first_slot'][anchors]+=1
                 _,vm,ix=action_windows(tr.data,anchors,12)
+                exposure[i]['action_coefficient'].scatter_add_(0,ix[vm],weights[vm].double()/denominator)
                 future=vm&(ix!=anchors[:,None]);exposure[i]['future_slot'].scatter_add_(0,ix[future],torch.ones_like(ix[future]))
                 exposure[i]['optimizer_updates'][ix[vm].unique()]+=1
         grads=[p.grad for p in model.parameters() if p.grad is not None]
@@ -207,11 +242,18 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
         if not math.isfinite(loss_value) or not math.isfinite(grad_norm) or grad_norm==0:raise RuntimeError('Nonfinite/zero training gradient')
         if c['method']=='visual_history_b':torch.nn.utils.clip_grad_norm_(model.parameters(),1.)
         opt.step();scheduler.step();ema.step(model);updates+=1;position+=len(selected)
-        last_report.update(loss=loss_value,grad_norm=grad_norm,updates=updates,
+        last_report.update(loss=loss_value,grad_norm=grad_norm,updates=updates,epoch=epoch,position=position,step_seconds=time.perf_counter()-step_started,
+            source_objective='epoch_mean_global_source_action' if c['method']=='visual_history_b' else 'author_valid_channel_mean',
             peak_cuda_bytes=torch.cuda.max_memory_allocated() if device.startswith('cuda') else 0)
+        last_report['pacing_seconds']=pace(c,last_report['step_seconds'])
+        last_report.update(total_updates=total_steps,remaining_updates=total_steps-updates,utc=time.time())
+        atomic_json(path(c['output'])/'progress.json',last_report)
+        with (path(c['output'])/'curve.jsonl').open('a') as f:f.write(json.dumps(last_report)+'\n')
         print(json.dumps(last_report),flush=True)
         if position==len(deck):epoch+=1;deck=None;position=0
-        if deck is None or (max_updates is not None and updates-started_updates>=max_updates):snapshot()
+        if deck is None or updates%c.get('checkpoint_updates',300)==0 or (max_updates is not None and updates-started_updates>=max_updates):snapshot()
+        if deck is None and epoch in c.get('milestones',[]):
+            save(path(c['output'])/f'frontend_epoch_{epoch:04d}.pt',dict(identity=fingerprint,ema=averaged.state_dict(),epoch=epoch,updates=updates))
         if max_updates is not None and updates-started_updates>=max_updates:break
     return last_report
 
@@ -227,7 +269,7 @@ def load_frontend(c,checkpoint=None,device='cuda'):
 @torch.no_grad()
 def nominal(c,tr,model,model_sha,device='cuda',limit=None):
     from .visual_history_b.features import load_or_build
-    features=move(load_or_build(tr,path(c['output'])/'features',device,limit=limit),device)
+    features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=limit),device)
     d=move(tr.data,device);n=len(features['time'])
     key=dict(version=c['model_version'],frontend_sha256=model_sha,source_sha256=tr.entry['source_sha256'],
              horizon=12,commit=3,ddim=16,ticks=n,statistics_sha256=sha256(c['statistics']))
@@ -238,6 +280,7 @@ def nominal(c,tr,model,model_sha,device='cuda',limit=None):
         return saved['plans'],saved['cursors'],saved['visual']
     conditions,visual,_=model.encode(d,features,stop=n);plans=[];cursors=[]
     generator=torch.Generator(device=device).manual_seed(c['seed'])
+    # Keep serial DDIM: the batched candidate exceeded the command parity gate.
     for t in range(n):
         if t%3==0:plan=model.predict(conditions[t:t+1],torch.randn(1,12,29,device=device,generator=generator))[0]
         plans.append(plan);cursors.append(t%3)
@@ -255,12 +298,13 @@ def train_backend(c,*,resume=None,max_updates=None,device='cuda'):
     fingerprint=dict(identity(c,'backend'),frontend_sha256=front_sha)
     epoch=position=updates=0;deck=None;ids=pool.ids('train')[:c.get('smoke_trajectories',len(pool.ids('train')))]
     if resume:
-        s=torch.load(path(resume),map_location=device,weights_only=False)
+        s=torch.load(path(resume),map_location='cpu',weights_only=False)
         if s['identity']!=fingerprint:raise ValueError('Backend resume mismatch')
         model.load_state_dict(s['model'],strict=True);opt.load_state_dict(s['optimizer']);restore_rng(move(s['rng'],'cpu'))
         epoch,position,updates,deck=s['epoch'],s['position'],s['updates'],s['deck']
-    start_updates=updates
+    start_updates=updates;path(c['output']).mkdir(parents=True,exist_ok=True)
     while epoch<c['backend_epochs']:
+        step_started=time.perf_counter()
         if deck is None:deck=torch.randperm(len(ids)).tolist();position=0
         tr=pool.trajectory(ids[deck[position]]);d=move(tr.data,device)
         plans,cursors,visual=nominal(c,tr,front,front_sha,device,c.get('backend_smoke_ticks',c.get('smoke_ticks')))
@@ -279,10 +323,17 @@ def train_backend(c,*,resume=None,max_updates=None,device='cuda'):
         report=dict(updates=updates,loss=float(loss.detach()),gradient_norms=groups,supervised_ticks=int(valid.sum()),
                     scope='complete feedback trunk; no near-hole gate',peak_cuda_bytes=torch.cuda.max_memory_allocated() if device.startswith('cuda') else 0,
                     contact_ticks=int((d['force'][:stop].reshape(stop,5,3).norm(dim=-1)>.1).any(-1).sum()))
+        report.update(epoch=epoch,position=position,total_updates=c['backend_epochs']*len(ids),remaining_updates=c['backend_epochs']*len(ids)-updates,step_seconds=time.perf_counter()-step_started,utc=time.time())
+        report['pacing_seconds']=pace(c,report['step_seconds'])
+        atomic_json(path(c['output'])/'backend_progress.json',report)
+        with (path(c['output'])/'backend_curve.jsonl').open('a') as f:f.write(json.dumps(report)+'\n')
         print(json.dumps(report),flush=True)
         if position==len(deck):epoch+=1;position=0;deck=None
-        save(path(c['output'])/'backend.pt',dict(identity=fingerprint,model=model.state_dict(),optimizer=opt.state_dict(),
-             rng=rng_state(),epoch=epoch,position=position,updates=updates,deck=deck,report=report))
+        if deck is None or updates%c.get('checkpoint_updates',50)==0 or (max_updates is not None and updates-start_updates>=max_updates):
+            save(path(c['output'])/'backend.pt',dict(identity=fingerprint,model=model.state_dict(),optimizer=opt.state_dict(),
+                 rng=rng_state(),epoch=epoch,position=position,updates=updates,deck=deck,report=report))
+        if deck is None and epoch in c.get('backend_milestones',[]):
+            save(path(c['output'])/f'backend_epoch_{epoch:04d}.pt',dict(identity=fingerprint,model=model.state_dict(),epoch=epoch,updates=updates))
         if max_updates is not None and updates-start_updates>=max_updates:break
     return report
 
@@ -296,7 +347,7 @@ def evaluate(c,*,checkpoint=None,device='cuda',limit=None):
         generator=torch.Generator(device=device).manual_seed(c['seed'])
         if c['method']=='visual_history_b':
             from .visual_history_b.features import load_or_build
-            features=move(load_or_build(tr,path(c['output'])/'features',device,limit=n),device)
+            features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=n),device)
             cond,_,_=model.encode(move(d,device),features,stop=n)
             for t in range(0,n,3):
                 pred=model.predict(cond[t:t+1],torch.randn(1,12,29,device=device,generator=generator)).cpu()

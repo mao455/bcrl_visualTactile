@@ -7,8 +7,20 @@
   "seed": 42,
   "epochs": 600,
   "effective_batch": 64,
-  "microbatch": 2,
+  "microbatch": 64,
   "warmup_updates": 2000,
   "formal": true,
-  "augmentation": "letterbox_rotation_expand_resize_jitter_v1"
+  "augmentation": "letterbox_rotation_expand_resize_jitter_v1",
+  "checkpoint_updates": 300,
+  "milestones": [
+    1,
+    50,
+    100,
+    200,
+    400,
+    600
+  ],
+  "prefetch_workers": 4,
+  "coefficient_audit": "source_action_and_force_v1",
+  "deterministic": true
 }

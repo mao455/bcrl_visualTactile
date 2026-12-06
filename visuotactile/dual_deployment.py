@@ -9,7 +9,7 @@ from .position_control import REACHABLE_POSITION_EXECUTION,project_processed_pos
 
 
 class SensorController:
-    def __init__(self,c,metadata,*,checkpoint=None,device='cuda'):
+    def __init__(self,c,metadata,*,checkpoint=None,device='cuda',backend_checkpoint=None,feedback=True):
         self.c=c;self.device=device;self.model,self.front_sha=load_frontend(c,checkpoint,device)
         self.limits=torch.as_tensor(metadata['joint_limits_rad'][0],device=device)
         self.lanes={};self.backend=None;self.dino=None
@@ -17,11 +17,12 @@ class SensorController:
             from .models.native_vision import NativeDinoSpatial
             from .visual_history_b.feedback import new_feedback
             self.dino=NativeDinoSpatial().to(device).eval()
-            p=path(c['output'])/'backend.pt'
-            saved=torch.load(p,map_location='cpu',weights_only=False)
-            if saved['identity']!=dict(identity(c,'backend'),frontend_sha256=self.front_sha):raise ValueError('Mismatched feedback/frontend')
-            self.backend=new_feedback(statistics(c)).to(device).eval()
-            self.backend.load_state_dict(saved['model'],strict=True)
+            p=path(backend_checkpoint or str(path(c['output'])/'backend.pt'))
+            if feedback:
+                saved=torch.load(p,map_location='cpu',weights_only=False)
+                if saved['identity']!=dict(identity(c,'backend'),frontend_sha256=self.front_sha):raise ValueError('Mismatched feedback/frontend')
+                self.backend=new_feedback(statistics(c)).to(device).eval()
+                self.backend.load_state_dict(saved['model'],strict=True)
 
     def reset(self,lane):self.lanes.pop(lane,None)
 
@@ -84,8 +85,11 @@ class SensorController:
                     tactile={out:p[k][None] for k,out in [('contact_substeps_w_N','force_w_N'),('contact_substeps_local_N','force_local_N'),
                         ('finger_position_base_m','position_base_m'),('finger_rotation_base','rotation_base'),('contact_time_s','time_s')]},
                     tactile_valid=p['contact_valid'].expand(1,2))
-                raw,state['backend']=self.backend(inp,state['backend'])
-                requested=self.backend.compose_chain(nominal[None,None],raw,None,self.limits,previous=previous[None,None])['u_pre'][0,0]
+                if self.backend is None:
+                    requested=nominal
+                else:
+                    raw,state['backend']=self.backend(inp,state['backend'])
+                    requested=self.backend.compose_chain(nominal[None,None],raw,None,self.limits,previous=previous[None,None])['u_pre'][0,0]
                 state['previous_nominal']=nominal
             command=project_processed_position_targets(requested,previous,self.limits,REACHABLE_POSITION_EXECUTION)
             state['pending']=(requested.clone(),p['time_s'].clone());state['next_tick']+=1

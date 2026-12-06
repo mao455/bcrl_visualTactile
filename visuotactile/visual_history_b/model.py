@@ -83,7 +83,7 @@ class VisualHistoryPolicy(nn.Module):
         return self.condition_projection(torch.cat((self.readout(memory,time),memory.visual,
                                                    self.robot_encoder(memory.current[None])),-1))
 
-    def encode(self,record,features,*,stop=None,start_grad=0):
+    def encode_reference(self,record,features,*,stop=None,start_grad=0):
         stop=len(record['time']) if stop is None else stop;memory=None;conditions=[];rear=[]
         for tick in range(stop):
             with torch.set_grad_enabled(self.training and tick>=start_grad):
@@ -93,6 +93,39 @@ class VisualHistoryPolicy(nn.Module):
                     conditions.append(self.condition(memory,record['time'][tick]))
                     rear.append(self.readout(memory,record['time'][tick],backend=True))
         return torch.cat(conditions),torch.cat(rear),memory
+
+    def encode(self,record,features,*,stop=None,start_grad=0,backend=True):
+        """Batch independent image/query operations; retain every recurrent tick."""
+        if start_grad:
+            return self.encode_reference(record,features,stop=stop,start_grad=start_grad)
+        n=len(record['time']) if stop is None else stop
+        chunks=[]
+        for start in range(0,n,16):
+            patches=features['patches'][start:min(start+16,n)].float();depth=features['depth'][start:min(start+16,n)].float()
+            size=len(patches)
+            fused=torch.cat((self.vision.rgb(patches.flatten(0,1)),self.vision.depth(depth.flatten(0,1))),1)
+            tokens=torch.nn.functional.avg_pool2d(fused,kernel_size=(3,4),stride=(3,4)).flatten(-2).transpose(1,2)
+            chunks.append(tokens.reshape(size,3,48,128)+self.vision.position(self.vision.coordinates)[None,None]+self.vision.camera.weight[None,:,None])
+        tokens=torch.cat(chunks);times=record['time'][:n];frame_times=features['time'][:n];valid=features['valid'][:n]
+        summaries=read_frames(self.vision,tokens,times[:,None]-frame_times,valid)
+        hidden=None;history=[]
+        for tick in range(n):
+            hidden=self.visual_gru(summaries[tick:tick+1],hidden);history.append(hidden)
+        memory=torch.cat(history)
+        ticks=torch.arange(n,device=tokens.device)
+        def windows(offsets,independent):
+            ix=ticks[:,None]+torch.tensor(offsets,device=ticks.device);safe=ix.clamp_min(0)
+            mask=valid[safe]&(ix>=0)[...,None]
+            ages=times[:,None,None]-frame_times[safe]
+            selected=tokens[safe]
+            if independent:
+                return read_frames(self.vision,selected.flatten(0,1),ages.flatten(0,1),mask.flatten(0,1)).reshape(n,1536)
+            return read_frames(self.vision,selected,ages,mask)
+        visual=windows((-12,-6,0),True)
+        proprio=(record['robot'][:n,:87]-self.proprio_mean)/self.proprio_std
+        conditions=self.condition_projection(torch.cat((visual,memory,self.robot_encoder(proprio)),-1))
+        state=Memory(frames=[(t,tokens[t],frame_times[t],valid[t]) for t in range(max(0,n-13),n)],visual=hidden,current=proprio[-1],next_tick=n)
+        return conditions,windows((-2,-1,0),False) if backend else None,state
 
     def loss(self,condition,target,valid,generator=None,weight=None):
         clean=torch.where(valid[...,None],target*self.action_scale+self.action_offset,0.)

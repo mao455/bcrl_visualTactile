@@ -7,11 +7,28 @@
   "seed": 2026111401,
   "epochs": 60,
   "effective_batch": 2,
-  "microbatch": 4,
+  "microbatch": 128,
   "warmup_updates": 1,
   "formal": true,
   "backend_epochs": 60,
   "backend_lr": 0.0001,
   "backend_seed": 2026111404,
-  "backend_profile": "fresh_full_span_fy_reachable_centered_scales1_v1"
+  "backend_profile": "fresh_full_span_fy_reachable_centered_scales1_v1",
+  "checkpoint_updates": 50,
+  "milestones": [
+    1,
+    10,
+    30,
+    60
+  ],
+  "supervision_objective": "global_source_action_epoch_mean_v2",
+  "feature_directory": "outputs/visual_history_b/features",
+  "backend_milestones": [
+    1,
+    10,
+    30,
+    60
+  ],
+  "coefficient_audit": "source_action_and_force_v1",
+  "deterministic": true
 }

@@ -45,7 +45,7 @@ outputs/                        新运行输出；原封存终测区域保持原
 
 RGB `[2,3,3,252,448]` 等比缩至224×126，上下各补49；慢输入为 r−1、r 的 RGB/q29/F15，共298×768 token。H16/K6，每槽44维为 `u[r−1+i]−q[r]` 和 `F[r+i]`。块内共享慢条件与初始噪声，每拍按最新力前缀重新 DDIM5 去噪，执行槽 `1+j`，只加一次刷新锚点 q[r]。r=60 使用59/60帧、槽1；t=65 槽6；t=66刷新。槽0不作为实时预测成绩。
 
-平方余弦100级、v_prediction、clip_sample、input perturbation0.1；AdamW 主1e−4/视觉3e−5、betas(.95,.999)、weight decay1e−6；cosine、warmup2000、EMA power0.75。正式600轮、有效batch64、microbatch2累积，未缩模型。损失是有效槽和通道上的 v 目标 MSE，分母为整个有效 batch 的 mask 总数；动作29与力15分别记账。统计量只来自训练集。
+平方余弦100级、v_prediction、clip_sample、input perturbation0.1；AdamW 主1e−4/视觉3e−5、betas(.95,.999)、weight decay1e−6；cosine、warmup2000、EMA power0.75。正式600轮、有效batch64、microbatch64（显存资源允许时整批更新），未缩模型。损失是有效槽和通道上的 v 目标 MSE，分母为整个有效 batch 的 mask 总数；动作29与力15分别记账。统计量只来自训练集。
 
 这是 FP 的任务移植，不是最佳 VRR 或原论文插孔实验复现。原10Hz改60Hz，同 token 数的物理跨度缩为六分之一；相机、手、命令语义、缺失/接管掩码、letterbox 均不同。保留公开旋转/色彩增强；旋转 expand 后缩回，避免裁掉侧面。作者实机额外跳两拍未照搬。
 
@@ -65,10 +65,10 @@ RGB `[2,3,3,252,448]` 等比缩至224×126，上下各补49；慢输入为 r−1
 
 后端另读 `[t−2,t−1,t]` 联合512维视觉，保留178维本体、两次120Hz触觉子步和原反馈记忆。先训练新前端，以匹配 EMA 在K3生成全部历史的名义计划，再从头训练完整反馈主干；没有近孔门或旧局部头依赖。前端阶段训练视觉读出/GRU/本体投影/U-Net，DINO冻结；后端阶段前端冻结，完整反馈主干训练。
 
-B标签始终为实际 `u_expert[t+i]`。设源拍s在合法窗口出现次数为c_s，每槽权重w=mask/c_s。前端单轨迹损失为
-`Σ w [0.5·mean_arm(e²)+0.5·mean_hand(e²)] / Σw`，e是训练集逐维affine归一化后的x0误差；再对有效batch中完整轨迹等权平均。完整访问时每源拍权重总和为1。无FK已达位姿辅助损失。后端沿用全量fresh的可达域span归一化FY：`[(p−y)²+2(x−p)(p−y)]/span²`，p为理想可达区间投影；按臂手等权及有效动作拍归一化。梯度流入完整反馈主干，名义前端和真实历史分离；不是只训练局部MLP。
+B标签始终为实际 `u_expert[t+i]`。设源拍s在合法窗口出现次数为c_s，每槽权重w=mask/c_s。前端每个优化器更新的损失为
+`L_batch = (63/26165) Σ轨迹 Σ窗口槽 w [0.5·mean_arm(e²)+0.5·mean_hand(e²)]`。e是训练集逐维affine归一化后的x0误差。每轮125条历史分63个有效batch（最后1条），尾批使用同一个分母；63个更新损失的均值严格对应全部26165个有效源动作等权。完整访问时每源拍窗口权重总和为1。这里描述clip/Adam之前的显式梯度系数，非线性优化器不能化成单次固定权重回归。旧轨迹等权目标的单拍权重最大/最小比为14.615，已修复。无FK已达位姿辅助损失。后端沿用全量fresh的可达域span归一化FY：`[(p−y)²+2(x−p)(p−y)]/span²`，p为理想可达区间投影；按臂手等权及有效动作拍归一化。梯度流入完整反馈主干，名义前端和真实历史分离；不是只训练局部MLP。
 
-正式前端60轮、有效batch2完整轨迹、microbatch4起点，AdamW1e−4、betas(.95,.999)、wd1e−6、clip1、EMA0.75。后端60轮、AdamW1e−4/wd1e−4/clip1；每步完整历史重算，无旧权重继承。与旧适配配置不同：从头训练、全合法起点、独立三时刻视觉、87维本体、完整反馈训练，非近孔局部适配。
+正式前端60轮、有效batch2完整轨迹、microbatch128起点，AdamW1e−4、betas(.95,.999)、wd1e−6、clip1、EMA0.75。后端60轮、AdamW1e−4/wd1e−4/clip1；每步完整历史重算，无旧权重继承。与旧适配配置不同：从头训练、全合法起点、独立三时刻视觉、87维本体、完整反馈训练，非近孔局部适配。
 
 ```bash
 .venv_isaacsim/bin/python -m tools.tight_project prepare --method visual_history_b
@@ -95,3 +95,18 @@ OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m pytest -q tests/test_dual_contrac
 ```
 
 重放命令需要先生成对应烟测前端，B还需对应后端。验收权重已清理，正式运行不会继承烟测。短训、离线误差和有限接线检查均不是自主成功率或正式研究结果。
+
+## 正式训练与完整开发评估
+
+2026-12-06 用户已授权正式 FP600、B前端60与完整后端60。自动调度保持网络与学习超参，按固定阶段权重完整评估，不按早期成功率改目标。FP里程碑1/50/100/200/400/600，B前后端各1/10/30/60；保留正式末轮、恢复状态及固定里程碑。封存终测不打开。
+
+```bash
+OMP_NUM_THREADS=2 CUBLAS_WORKSPACE_CONFIG=:4096:8 .venv_isaacsim/bin/python -m tools.tight_formal
+# 调度器退出后重启同一命令，从已有严格身份匹配的断点继续。
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp --full-episode --num-envs 2 --evaluation-output outputs/implicitrdp_fp/evaluation_manual
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --full-episode --num-envs 2 --evaluation-output outputs/visual_history_b/evaluation_manual
+```
+
+完整评估使用固定已打开的4个训练初态和8个开发初态，直到原生成功、物理失败或原生超时；`--full-episode`拒绝`--ticks`。B前端阶段另加`--frontend-only`，正式完整策略必须有匹配反馈权重。报告原生严格成功、held12、60mm、15mm、首子目标、阶段失败、首次偏离筛查、执行时延及训练/开发差异。偏离筛查仅诊断，不调用教师。
+
+进度见`outputs/formal_20261206/status.json`与各线`progress.json`、`backend_progress.json`、`curve.jsonl`。记录实际更新、源拍曝光和优化器前系数、损失、梯度、显存及滚动时间估计。FP采用4个CPU预取进程；B冻结DINO按两帧一组使用相同六图kernel，视觉条件向量批处理并在窗口微批后只反传历史一次。数学目标与数据覆盖不变。B名义DDIM批处理候选未通过命令数值门禁，保持串行。确定性训练用相同形状的3×4平均池化替代可整除的18×32→6×8自适应平均池化；真实B断点续训与不中断两次更新参数逐值一致。

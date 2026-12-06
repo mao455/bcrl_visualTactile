@@ -7,7 +7,7 @@ def sample(trajectory,r,*,known_until=None,supervise=True):
     d=trajectory.data;n=len(trajectory)
     if not 0<=r<n:raise IndexError('Invalid refresh')
     slow_index=torch.tensor([max(0,r-1),r]);slow_valid=torch.tensor([r>0,True])
-    images=torch.stack([trajectory.frame(int(t))['rgb'] for t in slow_index])
+    images=trajectory.rgb(slow_index)
     images[~slow_valid]=0
     index=r-1+torch.arange(16);safe=index.clamp(0,n-1)
     arrived=(index>=0)&(index<n)
