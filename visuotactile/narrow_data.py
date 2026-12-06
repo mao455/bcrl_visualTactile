@@ -719,7 +719,8 @@ def actual_configuration_labels(entry):
     geometry is an observation input. A terminal row is the recorded pre-reset
     after-state; its missing post image is never replaced by a reset image.
     """
-    with h5py.File(entry['path']) as f:
+    from .dual_data import path as retained_path
+    with h5py.File(retained_path(entry['path'])) as f:
         g=f['episodes'][entry['episode']];n=entry['length']
         q=torch.from_numpy(g['transition/diagnostics_after/joint_position_rad'][:])
         before=torch.from_numpy(g['transition/diagnostics_before/joint_position_rad'][:])

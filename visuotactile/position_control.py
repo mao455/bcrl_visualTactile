@@ -174,7 +174,7 @@ def image_contract(group, horizon=32, modality=None, supervision=None):
     return value
 
 
-def continuous_image_contract(supervision, horizon=24):
+def continuous_image_contract(supervision, horizon=24, *, all_legal=False):
     """Fresh 60Hz visual model identity; never reinterpret a sparse checkpoint."""
     if horizon not in (12,24): raise ValueError('Continuous image horizon must be 12 or 24')
     value = dict(image_contract('I-HistoryDP',24,'G00',supervision),version=6,
@@ -184,6 +184,10 @@ def continuous_image_contract(supervision, horizon=24):
     if horizon == 12:
         value.update(version=8,horizon=12,prediction_window='trained_h12_v1',
             training_anchor_stride=12,geometry_supervision_ticks=12)
+    if all_legal:
+        value.update(version=9,training_anchor_stride=1,execution_commit=6 if supervision=='q_reached' else 3,
+            geometry_supervision_ticks=6 if supervision=='q_reached' else 0,
+            sampling_identity='all_legal_starts_separate_execution_clock_v1')
     return value
 
 

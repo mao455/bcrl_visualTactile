@@ -282,3 +282,14 @@ class GPUBatchedResidualController(BatchedResidualController):
         value=super().inference_metrics(lane)
         value['batch_observed_counts']=dict(self.lanes[lane].batch_observed_counts)
         return value
+
+
+def load_dual_controller(config,metadata,*,checkpoint=None,device='cuda'):
+    """New methods share the sensor executor, with independent 13+ tick lane histories.
+
+    Legacy GPUBatchedResidualController retains its old checkpoint architecture.
+    The new controller batches the environment interface and serializes neural
+    lane calls; it never silently loads the old three-frame history path.
+    """
+    from .dual_deployment import SensorController
+    return SensorController(config,metadata,checkpoint=checkpoint,device=device)

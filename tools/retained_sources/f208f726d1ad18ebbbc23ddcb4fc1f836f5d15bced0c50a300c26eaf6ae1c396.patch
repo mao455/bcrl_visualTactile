@@ -1,0 +1,1027 @@
+diff --git a/tests/test_vitacformer.py b/tests/test_vitacformer.py
+index af462628..6762b9a9 100644
+--- a/tests/test_vitacformer.py
++++ b/tests/test_vitacformer.py
+@@ -3,8 +3,11 @@ import math
+ import numpy as np
+ import torch
+ from visuotactile.vitac_data import causal_window, targets
+-from visuotactile.vitac_controller import aggregate_absolute
+-from visuotactile.vitac_training import learning_rate_factor
++from third_party.vitacformer.aggregation import make_aggregator
++from third_party.vitacformer.scheduler import _get_cosine_schedule_with_warmup_lr_lambda
++
++def learning_rate_factor(step,total):
++    return _get_cosine_schedule_with_warmup_lr_lambda(step,num_warmup_steps=1000,num_training_steps=total,num_cycles=.5)
+ 
+ 
+ def record(n=125):
+@@ -36,13 +39,17 @@ def test_force_and_action_masks_use_their_own_clocks():
+     assert not y['actions'][~y['action_valid']].any()
+ 
+ 
+-def test_aggregation_converts_each_planning_reference_before_weighting():
+-    q0=np.ones(29)*10;q1=np.ones(29)*20
+-    b0=np.ones((100,29))+.0+q0;b1=np.ones((100,29))*2+q1
+-    got=aggregate_absolute([(0,b0),(6,b1)],6)
+-    w=np.exp(-.01*np.arange(2))[::-1];w/=w.sum()
+-    np.testing.assert_allclose(got,11*w[0]+22*w[1],rtol=1e-6)
+-    assert np.all(aggregate_absolute([(0,b0),(6,b1)],100)==22)
++def test_author_cold_start_ramp_and_reset():
++    agg=make_aggregator()
++    ramp=torch.arange(100,dtype=torch.float32)[:,None].repeat(1,29)*.001
++    first=agg.action_aggregate({'action':ramp[None]})
++    assert abs(first['action'][0][0]-.0465607)<1e-7
++    assert first['action/raw'][0][0]==0
++    for tick in range(6,103,6):
++        out=agg.action_aggregate({'action':(ramp+tick*.001)[None]})
++        if tick>=96:np.testing.assert_allclose(out['action'][0],tick*.001,atol=1e-7)
++    fresh=make_aggregator()
++    np.testing.assert_array_equal(fresh.action_aggregate({'action':ramp[None]})['action'],first['action'])
+ 
+ 
+ def test_public_schedule_boundaries():
+@@ -90,3 +97,28 @@ def test_positive_control_retains_first_technical_error_and_stops_after_success(
+     vitac_evaluation.positive_control(tmp_path,{},cfg,{'seed':123})
+     assert len(launched)==1 and launched[0].name=='expert_positive_native_attempt02'
+     assert (failed/'first_error.txt').read_text()=='pre-action query error'
++
++
++def test_three_policy_comparison_excludes_rejected_and_unknown_pairs(tmp_path,monkeypatch):
++    import json
++    from visuotactile import vitac_report
++    specs=[dict(family=f'f{i}',seed=i) for i in range(3)]
++    (tmp_path/'evaluation_registration.json').write_text(json.dumps(dict(families=specs,configuration={'roles':['first','last','B']})))
++    stage=tmp_path/'final32';stage.mkdir()
++    for i in range(3):
++        attempt=stage/f'family{i:02d}_attempt01';attempt.mkdir()
++        for role in ['first','last','B']:
++            if i==2 and role=='B':continue
++            directory=attempt/f'{role}_{i}';directory.mkdir()
++            result=dict(software_complete=True,legal=not(i==1 and role=='first'),success=(i==0 and role=='last'),reasons={})
++            (directory/'result.json').write_text(json.dumps(result))
++    monkeypatch.setattr(vitac_report,'episode_metrics',lambda _:dict(geometry_observed=True))
++    rows,summary=vitac_report.collect(tmp_path)
++    assert len(rows)==9
++    assert summary['policies']['first']['raw_denominator']==3
++    assert summary['policies']['first']['collision_rejected']==1
++    assert summary['policies']['B']['technical_incomplete']==1
++    assert summary['paired']['first-last']['n']==2
++    assert summary['paired']['first-B']['n']==1
++    assert summary['paired']['last-B']['n']==2
++    assert summary['paired']['first-last']['losses']==1
+diff --git a/third_party/vitacformer/UPSTREAM.json b/third_party/vitacformer/UPSTREAM.json
+index 2a3ed112..682a7674 100644
+--- a/third_party/vitacformer/UPSTREAM.json
++++ b/third_party/vitacformer/UPSTREAM.json
+@@ -49,7 +49,35 @@
+     {
+       "path": "detr/util/plot_utils.py",
+       "sha256": "45e371d165675185fce81142332da1408abc982585e24f7b084f6068fb51e529"
++    },
++    {
++      "path": "policy.py",
++      "sha256": "d71731206f39431a8f6ead189609cd839ea25023f913045f7b012b3a148bf9af"
++    },
++    {
++      "path": "detr/main.py",
++      "sha256": "0e16bfa9de22700f734fa1c0d6b9d8277572c105e40f380361cf1be6d4b8ea19"
++    },
++    {
++      "path": "imitate_episodes.py",
++      "sha256": "db5bc068695e5ce663b894cd93a9fc49a1020d0ae147150a531accf84b9d0418"
++    },
++    {
++      "path": "inference.py",
++      "sha256": "1ef58990bc5d6e7aaa1309bed41f41ba6e5e16fb0a2a7ccd2c63eb92ae235895"
++    },
++    {
++      "path": "dataset/data_tactile.py",
++      "sha256": "3a7e2ad071785544e15e116f982c541ea7f653f3892459a96ef9d45c45e32273"
+     }
+   ],
+-  "license": "Apache-2.0; retain upstream and DETR notices"
++  "license": "Apache-2.0; retain upstream and DETR notices",
++  "extractions": {
++    "imitate_episodes.py": [
++      "make_policy",
++      "make_optimizer",
++      "forward_pass"
++    ],
++    "aggregation.py": "inference.py::InferencerV3.action_aggregate (exact undecorated method); native init matrix construction"
++  }
+ }
+diff --git a/third_party/vitacformer/detr/models/detr_vae.py b/third_party/vitacformer/detr/models/detr_vae.py
+index 2fa30dd0..d05fec21 100644
+--- a/third_party/vitacformer/detr/models/detr_vae.py
++++ b/third_party/vitacformer/detr/models/detr_vae.py
+@@ -33,7 +33,7 @@ def get_sinusoid_encoding_table(n_position, d_hid):
+ 
+ class DETRVAE(nn.Module):
+     """ This is the DETR module that performs object detection """
+-    def __init__(self, backbones, transformer, encoder, state_dim, num_queries, camera_names, use_tactile, qpos_dim=348, tactile_dim=120):
++    def __init__(self, backbones, transformer, encoder, state_dim, num_queries, camera_names, use_tactile, qpos_dim=348, tactile_dim=120, decoder_readout=0):
+         """ Initializes the model.
+         Parameters:
+             backbones: torch module of the backbone to be used. See backbone.py
+@@ -45,6 +45,9 @@ class DETRVAE(nn.Module):
+         """
+         super().__init__()
+         assert num_queries == 100, "num_queries should be non-zero"
++        if decoder_readout not in (0, 6):
++            raise ValueError("decoder_readout must be 0 or 6")
++        self.decoder_readout = decoder_readout
+         self.num_queries = num_queries
+         self.camera_names = camera_names
+         self.transformer = transformer
+@@ -164,7 +167,7 @@ class DETRVAE(nn.Module):
+                         'use_tactile=True'
+                     )
+                 tactile_input = self.input_proj_tactile(tactile)
+-                hs_tactile = self.transformer(src, None, self.query_embed_tactile.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, None)[0]
++                hs_tactile = self.transformer(src, None, self.query_embed_tactile.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, None)[self.decoder_readout]
+                 tactile_hat = self.tactile_head(hs_tactile)  ##[bs, 18, tactile_dim]
+                 B, T, D = tactile_hat.shape
+                 if use_gt_tactile:
+@@ -179,7 +182,7 @@ class DETRVAE(nn.Module):
+                 else:
+                     tactile_pred_input = tactile_hat.view(B, T * D)
+                 tactile_pred_input = self.input_proj_tactile(tactile_pred_input)
+-                hs = self.transformer(src, None, self.query_embed.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, tactile_pred_input)[0]
++                hs = self.transformer(src, None, self.query_embed.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight, tactile_input, tactile_pred_input)[self.decoder_readout]
+             else:
+                 hs = self.transformer(src, None, self.query_embed.weight, pos, latent_input, proprio_input, self.additional_pos_embed.weight)[0]
+                 tactile_hat = None
+@@ -306,6 +309,7 @@ def build(args):
+         use_tactile = args.use_tactile,
+         qpos_dim=args.qpos_dim,
+         tactile_dim=args.tactile_dim,
++        decoder_readout=getattr(args,"decoder_readout",0),
+     )
+ 
+     n_parameters = sum(p.numel() for p in model.parameters() if p.requires_grad)
+diff --git a/third_party/vitacformer/detr/models/transformer.py b/third_party/vitacformer/detr/models/transformer.py
+index 61fee3c9..4574c260 100644
+--- a/third_party/vitacformer/detr/models/transformer.py
++++ b/third_party/vitacformer/detr/models/transformer.py
+@@ -202,7 +202,7 @@ class TransformerEncoderLayer(nn.Module):
+         # ==== Self-attention ====
+         q = k = self.with_pos_embed(src, pos)
+         src2 = self.self_attn(q, k, value=src, attn_mask=src_mask,
+-                              key_padding_mask=src_key_padding_mask, need_weights=False)[0]
++                              key_padding_mask=src_key_padding_mask)[0]
+         src = src + self.dropout1(src2)
+         src = self.norm1(src)
+ 
+@@ -226,12 +226,12 @@ class TransformerEncoderLayer(nn.Module):
+             tactile_token2 = self.cross_attn_1(
+                 query=self.with_pos_embed(tactile_token, tactile_pos),
+                 key=self.with_pos_embed(other_tokens, other_pos),
+-                value=other_tokens, need_weights=False)[0]
++                value=other_tokens)[0]
+             
+             other_tokens2 = self.cross_attn_2(
+                 query=self.with_pos_embed(other_tokens, other_pos),
+                 key=self.with_pos_embed(tactile_token, tactile_pos),
+-                value=tactile_token, need_weights=False)[0]
++                value=tactile_token)[0]
+             
+             tactile_token = tactile_token + self.dropout2(tactile_token2)
+             tactile_token = self.norm2(tactile_token)
+@@ -253,7 +253,7 @@ class TransformerEncoderLayer(nn.Module):
+         src2 = self.norm1(src)
+         q = k = self.with_pos_embed(src2, pos)
+         src2 = self.self_attn(q, k, value=src2, attn_mask=src_mask,
+-                              key_padding_mask=src_key_padding_mask, need_weights=False)[0]
++                              key_padding_mask=src_key_padding_mask)[0]
+         src = src + self.dropout1(src2)
+         src2 = self.norm4(src)
+         src2 = self.linear2(self.dropout(self.activation(self.linear1(src2))))
+@@ -303,13 +303,13 @@ class TransformerDecoderLayer(nn.Module):
+                      query_pos: Optional[Tensor] = None):
+         q = k = self.with_pos_embed(tgt, query_pos)
+         tgt2 = self.self_attn(q, k, value=tgt, attn_mask=tgt_mask,
+-                              key_padding_mask=tgt_key_padding_mask, need_weights=False)[0]
++                              key_padding_mask=tgt_key_padding_mask)[0]
+         tgt = tgt + self.dropout1(tgt2)
+         tgt = self.norm1(tgt)
+         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt, query_pos),
+                                    key=self.with_pos_embed(memory, pos),
+                                    value=memory, attn_mask=memory_mask,
+-                                   key_padding_mask=memory_key_padding_mask, need_weights=False)[0]
++                                   key_padding_mask=memory_key_padding_mask)[0]
+         tgt = tgt + self.dropout2(tgt2)
+         tgt = self.norm2(tgt)
+         tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt))))
+@@ -327,13 +327,13 @@ class TransformerDecoderLayer(nn.Module):
+         tgt2 = self.norm1(tgt)
+         q = k = self.with_pos_embed(tgt2, query_pos)
+         tgt2 = self.self_attn(q, k, value=tgt2, attn_mask=tgt_mask,
+-                              key_padding_mask=tgt_key_padding_mask, need_weights=False)[0]
++                              key_padding_mask=tgt_key_padding_mask)[0]
+         tgt = tgt + self.dropout1(tgt2)
+         tgt2 = self.norm2(tgt)
+         tgt2 = self.multihead_attn(query=self.with_pos_embed(tgt2, query_pos),
+                                    key=self.with_pos_embed(memory, pos),
+                                    value=memory, attn_mask=memory_mask,
+-                                   key_padding_mask=memory_key_padding_mask, need_weights=False)[0]
++                                   key_padding_mask=memory_key_padding_mask)[0]
+         tgt = tgt + self.dropout2(tgt2)
+         tgt2 = self.norm3(tgt)
+         tgt2 = self.linear2(self.dropout(self.activation(self.linear1(tgt2))))
+diff --git a/tools/tight_fresh_batch_run.py b/tools/tight_fresh_batch_run.py
+index a1e9a3a8..bf064d2f 100644
+--- a/tools/tight_fresh_batch_run.py
++++ b/tools/tight_fresh_batch_run.py
+@@ -321,7 +321,8 @@ def run(output, *, allow_heldout=False):
+         for role,pair in plan['pairs'].items():
+             saved[role]=torch.load(pair.get('checkpoint',pair.get('backend')),map_location='cpu',weights_only=False)
+             if pair.get('policy_kind')=='vitacformer':
+-                saved[role].update(policy_kind='vitacformer',configuration=dict(execution_adapter=pair['execution_adapter']))
++                saved[role].update(policy_kind='vitacformer',configuration=dict(execution_adapter=pair['execution_adapter']),
++                    diagnostic_aggregation=pair.get('diagnostic_aggregation'),expected_decoder_readout=pair.get('decoder_readout'))
+         results=[];entries={};profiles=[]
+         queued=plan['batch'].get('queue_profile')
+         if queued:
+diff --git a/tools/vitacformer.py b/tools/vitacformer.py
+index cdb70071..025adf42 100644
+--- a/tools/vitacformer.py
++++ b/tools/vitacformer.py
+@@ -12,23 +12,23 @@ def main():
+     p.add_argument('--session-root',type=Path)
+     p.add_argument('--resume',action='store_true')
+     p.add_argument('--plan',type=Path)
+-    p.add_argument('--phase',choices=['prepare','train','development','test'])
++    p.add_argument('--phase',choices=['prepare','train','development','test','aggregation_development'])
+     p.add_argument('--hours',type=float)
++    p.add_argument('--evaluation-config',type=Path,default=Path('configs/vitacformer_evaluation.json'))
+     p.add_argument('--environment',type=Path,default=Path('configs/vitacformer_environment.json'))
+     a=p.parse_args();config=read_json(a.config)
+     if a.operation=='session':
+         from visuotactile.vitac_jobs import session
+         if a.session_root is None or a.phase is None or a.hours is None:p.error('session requires --session-root --phase --hours')
+-        print(session(a.root,a.session_root,a.phase,hours=a.hours,environment=a.environment,configuration=a.config,resume=a.resume))
++        print(session(a.root,a.session_root,a.phase,hours=a.hours,environment=a.environment,configuration=a.config,resume=a.resume,evaluation_config=a.evaluation_config))
+     elif a.operation in ['prepare','check','profile','train']:
+         from visuotactile.vitac_training import sha
+         if sha(config['pool'])!=config['pool_sha256']:raise ValueError('Registered pool manifest SHA changed')
+         from visuotactile import vitac_training as task
+         if a.operation=='prepare':task.prepare(a.root,config)
+         elif a.operation=='check':
+-            task.acceptance(a.root,config)
+-            from visuotactile.vitac_acceptance import input_parity
+-            input_parity(a.root)
++            from visuotactile.vitac_acceptance import comprehensive
++            comprehensive(a.root)
+         elif a.operation=='profile':task.profile(a.root,config)
+         else:
+             if a.session_root is None:p.error('Explicit finite --session-root is required')
+diff --git a/visuotactile/vitac_acceptance.py b/visuotactile/vitac_acceptance.py
+index cdd8943a..8199d6ca 100644
+--- a/visuotactile/vitac_acceptance.py
++++ b/visuotactile/vitac_acceptance.py
+@@ -46,3 +46,170 @@ def input_parity(root):
+     atomic_json(root/'live_offline_input_parity.json',dict(passed=True,rows=rows,
+         scope='Actual raw source RGB, pre-action q, 120Hz local force and timestamps replayed through NativeLane.observe and compared with actual PoolDataset; CPU input probe only; no policy weights or simulator state changed'))
+     return rows
++
++
++
++def author_parity(root):
++    """Unmodified fixed author native dimensions vs minimal adapter, same state/RNG."""
++    import sys, importlib, copy
++    from .vitac_model import make_policy,policy_config
++    from .vitac_training import seed_all
++    original=Path('outputs/diagnostics/vitacformer_migration_20261129_01/upstream_readonly').resolve()
++    sys.path[:0]=[str(original),str(original/'detr')]
++    native_policy=importlib.import_module('policy').ACTPolicy
++    cfg=policy_config(action_dim=58,qpos_dim=348,tactile_dim=120,camera_names=["cam0","cam1","cam2","cam3"])
++    seed_all(0);native=native_policy(cfg).cuda().eval()
++    seed_all(0);adapted=make_policy(action_dim=58,qpos_dim=348,tactile_dim=120,camera_names=["cam0","cam1","cam2","cam3"]).cuda().eval()
++    adapted.load_state_dict(native.state_dict())
++    torch.manual_seed(314)
++    q=torch.randn(1,348,device='cuda');image=torch.randn(1,4,3,180,320,device='cuda')
++    tactile=torch.randn(1,2160,device='cuda');actions=torch.randn(1,100,58,device='cuda')
++    future=torch.randn(1,18,120,device='cuda');pad=torch.zeros(1,100,device='cuda',dtype=torch.bool)
++    rows=[]
++    for teacher in (True,False):
++        with torch.no_grad():
++            torch.manual_seed(991)
++            native_output=native.model(q,image,None,tactile,actions,pad,future,use_gt_tactile=teacher)
++            torch.manual_seed(991)
++            adapted_output=adapted.model(q,image,None,tactile,actions,pad,future,use_gt_tactile=teacher,tactile_future_valid=~pad[:,:18])
++            torch.manual_seed(991)
++            native_loss=native(q,image,actions,pad,tactile=tactile,tactile_next=future,use_gt_tactile=teacher)
++            torch.manual_seed(991)
++            adapted_loss=adapted(q,image,actions,pad,tactile=tactile,tactile_next=future,use_gt_tactile=teacher,tactile_future_valid=~pad[:,:18])
++        error=dict(action=float((native_output[0]-adapted_output[0]).abs().max()),tactile=float((native_output[3]-adapted_output[3]).abs().max()))
++        error.update({k:float((native_loss[k]-adapted_loss[k]).abs()) for k in native_loss})
++        assert max(error.values())<2e-6,error
++        rows.append(dict(teacher=teacher,max_errors=error,dropout='eval (disabled identically)',latent_seed=991))
++    atomic_json(root/'native_author_parity.json',dict(passed=True,rows=rows,dimensions=dict(action=58,qpos=348,tactile=120,cameras=4),
++        unmodified_source=str(original),intentional_differences=['Local dimensions','independent future tactile valid mask','invalid teacher slots use model predictions','normalized dataset batch keys; no Sharpa joint suppression','configurable common head readout'],
++        native_all_valid=True))
++    del native,adapted;torch.cuda.empty_cache()
++
++
++def gradients(root):
++    from .vitac_model import make_policy,forward
++    from .vitac_training import seed_all,dataset,batch_to
++    from torch.utils.data import DataLoader,Subset
++    ds=dataset(root,'train');batch=batch_to(next(iter(DataLoader(Subset(ds,[30,100]),batch_size=2))))
++    rows=[]
++    for readout in (0,6):
++        seed_all(0);policy=make_policy(readout).cuda().eval()
++        for teacher in (True,False):
++            policy.zero_grad(set_to_none=True);torch.manual_seed(662)
++            values=forward(policy,batch,teacher=teacher)
++            (values['l1']+values['l1_tac']).backward()
++            norms=[sum(float(p.grad.norm()) for p in layer.parameters() if p.grad is not None) for layer in policy.model.transformer.decoder.layers]
++            assert norms[0]>0
++            if readout==0:assert all(x==0 for x in norms[1:]),norms
++            else:assert all(x>0 for x in norms),norms
++            with torch.no_grad():
++                torch.manual_seed(662)
++                before=policy.model(batch['qpos'],batch['image'],None,batch['tactile'],batch['actions'],~batch['action_valid'],batch['future_tactile'],use_gt_tactile=teacher,tactile_future_valid=batch['future_valid'])
++                changed=[]
++                # Perturb every native later layer for the original; final for last readout.
++                for i in (range(1,7) if readout==0 else [6]):
++                    parameter=policy.model.transformer.decoder.layers[i].linear2.bias
++                    old=parameter.clone();parameter.add_(torch.linspace(-.2,.2,len(parameter),device='cuda'));changed.append((parameter,old))
++                torch.manual_seed(662)
++                after=policy.model(batch['qpos'],batch['image'],None,batch['tactile'],batch['actions'],~batch['action_valid'],batch['future_tactile'],use_gt_tactile=teacher,tactile_future_valid=batch['future_valid'])
++                error=dict(action=float((before[0]-after[0]).abs().max()),tactile=float((before[3]-after[3]).abs().max()))
++                for parameter,old in changed:parameter.copy_(old)
++            if readout==0:assert max(error.values())==0,error
++            else:assert min(error.values())>1e-5,error
++            rows.append(dict(decoder_readout=readout,teacher=teacher,task_gradient_norm_per_layer=norms,perturbation_max_error=error,task_loss='author l1 + l1_tac; excludes KL'))
++        # A real author loss backward and author AdamW step, debug only.
++        policy.train();policy.zero_grad(set_to_none=True);value=forward(policy,batch,teacher=True);value['loss'].backward();policy.configure_optimizers().step()
++        del policy;torch.cuda.empty_cache()
++    atomic_json(root/'decoder_gradients.json',dict(passed=True,rows=rows,real_singlehand_optimizer_steps=2,debug_weights_discarded=True,formal_updates=0))
++
++
++def data_audit(root):
++    from .vitac_training import corpus
++    records,stats=corpus(root);rows=[]
++    full=next((k,r) for k,r in records.items() if r['entry']['split']=='train' and 'takeover_tick' not in r['entry'])
++    correction=next((k,r) for k,r in records.items() if r['entry']['split']=='train' and 'takeover_tick' in r['entry'])
++    chosen=[('complete',full,42),('takeover',correction,int(np.flatnonzero(correction[1]['legal'])[0])),('short_tail',full,len(full[1]['time'])-3)]
++    for label,(identity,r),a in chosen:
++        ds=PoolDataset({identity:r},stats,root/'rgb180x320','train');b=ds[ds.anchors.index((identity,a))]
++        expected=[]
++        for k in range(100):
++            j=a+k
++            valid=j<len(r['time']) and r['legal'][j] and r['segment'][j]==r['segment'][a]
++            assert bool(b['action_valid'][k])==valid
++            if valid:
++                restored=b['actions'][k].numpy()*np.asarray(stats['actions']['std'])+np.asarray(stats['actions']['mean'])+r['q'][a]
++                assert np.max(np.abs(restored-r['u'][j]))<2e-6
++                expected.append(dict(slot=k,timestamp=float(r['time'][j]),relative_command=(r['u'][j]-r['q'][a]).tolist()))
++        # Independent raw time search, not causal_window or targets.
++        rawq=[]
++        for t in r['time'][a]+np.arange(-5,1)/10:
++            ids=np.flatnonzero(r['time']<=t+1e-8);rawq.append(r['q'][ids[-1] if len(ids) else 0])
++        restored=b['qpos'].numpy().reshape(6,29)*np.asarray(stats['qpos']['std'])+np.asarray(stats['qpos']['mean'])
++        assert np.max(np.abs(restored-np.stack(rawq)))<2e-6
++        force=[];valid=[]
++        for t in r['time'][a]+np.arange(18)/30:
++            ids=np.flatnonzero(r['force_time']<=t+1e-8);i=ids[-1] if len(ids) else 0
++            obs=np.flatnonzero(r['time']<=t+1e-8);j=obs[-1] if len(obs) else -1
++            legal=len(ids)>0 and r['force_valid'][i] and t-r['force_time'][i]<=1/120+2e-7 and t<=r['time'][-1]+1e-8 and j>=a and r['legal'][j] and r['segment'][j]==r['segment'][a]
++            valid.append(bool(legal));force.append(r['force'][i])
++        assert np.array_equal(valid,b['future_valid'].numpy())
++        force=np.asarray(force);physical=np.concatenate((force,force-force[:1]),axis=-1)
++        restored=b['future_tactile'].numpy()*np.asarray(stats['future_tactile']['std'])+np.asarray(stats['future_tactile']['mean'])
++        assert np.max(np.abs(restored[np.asarray(valid)]-physical[np.asarray(valid)]))<2e-5
++        rows.append(dict(category=label,identity=identity,anchor=a,time_s=float(r['time'][a]),action_valid=b['action_valid'].tolist(),future_valid=valid,first_legal_slot=expected[0],last_legal_slot=expected[-1]))
++    atomic_json(root/'raw_timestamp_acceptance.json',dict(passed=True,rows=rows,fingers=['index','middle','ring','thumb','pinky'],numeric_permutation=False,normalization_once=True))
++
++
++def aggregation_audit(root):
++    from third_party.vitacformer.aggregation import make_aggregator
++    from .vitac_controller import NativeLane
++    from unittest.mock import patch
++    from .vitac_training import corpus
++    from .vitac_evaluation import read_json
++    records,stats=corpus(root);r=next(iter(records.values()));limits=torch.tensor(r['joint_limits'],dtype=torch.float32)
++    adapter=read_json('configs/vitacformer_evaluation.json')['baseline']['execution_adapter']
++    class Ramp:
++        def __init__(self):self.start=0
++        def __call__(self,*args,**kw):
++            self.block=np.repeat((self.start+np.arange(100))[:,None]*.001,29,axis=1).astype(np.float32)
++            normalized=(self.block-np.asarray(stats['actions']['mean'],np.float32))/np.asarray(stats['actions']['std'],np.float32)
++            return torch.from_numpy(normalized)[None],None,(None,None),None
++    model=Ramp();lane=NativeLane(model,stats,limits,adapter,'cpu');reference=make_aggregator();errors=[];ramps=[]
++    for tick in range(121):
++        model.start=tick
++        packet=dict(step_id=torch.tensor([tick]),episode_id=torch.tensor([0]),time_s=torch.tensor([tick/60.]),contact_time_s=torch.tensor([[(tick*2-1)/120,tick*2/120]]),
++            contact_substeps_local_N=torch.zeros(1,2,5,3),contact_valid=torch.tensor([True]),image=torch.zeros(1,3,3,252,448,dtype=torch.uint8),camera_valid=torch.ones(1,3,dtype=torch.bool),
++            camera_time_s=torch.ones(1,3)*tick/60,actuator_target_rad=torch.zeros(1,29))
++        with patch('torch.cuda.synchronize',lambda:None):lane.observe(packet,dict(joint_position_rad=torch.zeros(1,29)),0)
++        if tick%6==0:expected=np.asarray(reference.action_aggregate({'action':torch.from_numpy(model.block)[None]})['action'])
++        errors.append(float(np.abs(lane.nominal.numpy()[0]-expected[tick%6]).max()));ramps.append(float(lane.nominal[0,0]))
++    assert max(errors)<2e-6,errors
++    assert abs(ramps[0]-.0465607)<1e-7
++    lane.reset();assert lane.aggregator.agg_cfg['action']['action_list']==[]
++    # Real saved absolute prediction blocks and actual submitted targets from previous dev.
++    paths=sorted(Path('outputs/visuotactile/run/vitacformer_migration_20261129_01/development').glob('family*/V_*/plans.npz'))
++    real=[]
++    for path in paths:
++        plans=np.load(path)['plans'];trace=np.load(path.with_name('trace.npz'));agg=make_aggregator();issued=[]
++        for i,block in enumerate(plans):issued.extend(agg.action_aggregate({'action':torch.from_numpy(block)[None]})['action'])
++        issued=np.asarray(issued,dtype=np.float32)[:len(trace['joint'])]
++        np.savez_compressed(root/('author_real_blocks_'+path.parent.name+'.npz'),author_absolute=issued,old_nominal=trace['nominal'],old_command=trace['command'],old_actuator=trace['actuator_targets'],actual_q=trace['joint'])
++        real.append(dict(path=str(path),blocks=len(plans),ticks=len(issued),old_vs_author_max=float(np.abs(issued-trace['nominal'][:len(issued)]).max()),note='Saved real blocks; changed nominal command is intentional. Native projection/execution parity checked in the four physical dev runs.'))
++    assert real,'Real previous prediction blocks required'
++    atomic_json(root/'aggregation_acceptance.json',dict(passed=True,ramp_tick0_rad=ramps[0],old_tick0_rad=0.,history_filled_tick=96,max_controller_vs_author_error=max(errors),reset_empty=True,real_saved_blocks=real,arm_raw='diagnostic only; executor consumes aggregated arm and hand after native projection'))
++
++
++def comprehensive(root):
++    root=Path(root)
++    data_audit(root);input_parity(root);author_parity(root);gradients(root);aggregation_audit(root)
++    atomic_json(root/'small_acceptance_complete.json',dict(passed=True,formal_updates=0))
++
++
++
++def historical_lane():
++    """Load the requested obsolete developer control only from fixed Git history."""
++    import subprocess,types,hashlib
++    source=subprocess.check_output(['git','show','c0a14672975e80b13b9a5fac09087c9dade2a0eb:visuotactile/vitac_controller.py'],text=True)
++    module=types.ModuleType('visuotactile._historical_vitac_controller');module.__package__='visuotactile'
++    exec(compile(source,'git:c0a1467:visuotactile/vitac_controller.py','exec'),module.__dict__)
++    return module.NativeLane
+diff --git a/visuotactile/vitac_controller.py b/visuotactile/vitac_controller.py
+index 95e15fd3..5e217ed0 100644
+--- a/visuotactile/vitac_controller.py
++++ b/visuotactile/vitac_controller.py
+@@ -5,18 +5,10 @@ import numpy as np
+ import torch
+ from .vitac_data import causal_window, resize_rgb, image_tensor
+ from .vitac_model import make_model
++from third_party.vitacformer.aggregation import make_aggregator
+ from .position_control import project_processed_position_targets
+ 
+ 
+-def aggregate_absolute(blocks,tick):
+-    """Author inference.py reverse exponential weights, aligned by execution tick."""
+-    selected=[block[tick-start] for start,block in blocks if 0<=tick-start<len(block)]
+-    if not selected:raise ValueError('No populated action slot for the current execution tick')
+-    weights=np.exp(-.01*np.arange(len(selected)))[::-1].copy()
+-    weights/=weights.sum()
+-    return np.sum(np.stack(selected)*weights[:,None],axis=0).astype(np.float32)
+-
+-
+ def comparison_timing(controller):
+     rows=getattr(controller,'comparison_timings',[])
+     if not rows:return None
+@@ -36,7 +28,7 @@ class NativeLane:
+         self.reset()
+     def reset(self):
+         self.times=[];self.q=[];self.force_times=[];self.forces=[];self.force_valid=[]
+-        self.blocks=[];self.last_images=[None]*3;self.query_timings=[];self.tick_timings=[]
++        self.aggregator=make_aggregator();self.aggregated=None;self.blocks=[];self.last_images=[None]*3;self.query_timings=[];self.tick_timings=[]
+         self.episode=None;self.plan=torch.zeros(1,100,29,device=self.device)
+         self.nominal=torch.zeros(1,29,device=self.device);self.command=self.nominal.clone();self.delta=self.nominal.clone()
+         self.residual_diagnostics={};self.feedback_errors=[];self.query_ticks=[];self.input_count=0
+@@ -74,8 +66,9 @@ class NativeLane:
+             absolute=predicted*np.asarray(s['std'],np.float32)+np.asarray(s['mean'],np.float32)+q[None]
+             self.blocks=[(t,b) for t,b in self.blocks if tick-t<100];self.blocks.append((tick,absolute))
+             self.plan=torch.from_numpy(absolute)[None].to(self.device)
++            self.aggregated=np.asarray(self.aggregator.action_aggregate({"action":torch.from_numpy(absolute)[None]})["action"],np.float32)
+             self.query_timings.append(time.perf_counter()-query_start);self.query_ticks.append(tick)
+-        candidate=aggregate_absolute(self.blocks,tick)
++        candidate=self.aggregated[tick%6]
+         self.nominal=torch.from_numpy(candidate)[None].to(self.device)
+         previous=packet['actuator_target_rad'][lane:lane+1].to(self.device)
+         self.command=project_processed_position_targets(self.nominal,previous,self.base.limits,self.adapter)
+@@ -102,9 +95,15 @@ class NativeLane:
+ class ViTacBatchedController:
+     policy_kind='vitacformer'
+     def __init__(self,saved,metadata,dino,count,**kwargs):
+-        self.device=torch.device('cuda');self.model=make_model().to(self.device).eval();self.model.load_state_dict(saved['model'])
++        if saved.get('expected_decoder_readout') is not None and saved['config'].get('decoder_readout')!=saved['expected_decoder_readout']:
++            raise ValueError('Checkpoint decoder readout mismatch')
++        self.device=torch.device('cuda');self.model=make_model(saved["config"].get("decoder_readout",0)).to(self.device).eval();self.model.load_state_dict(saved['model'])
+         limits=torch.tensor(metadata['joint_limits_rad'],dtype=torch.float32)
+-        self.lanes=[NativeLane(self.model,saved['statistics'],limits[i],metadata['execution_adapter'],self.device) for i in range(count)]
++        lane_class=NativeLane
++        if saved.get('diagnostic_aggregation')=='historical_c0a':
++            from .vitac_acceptance import historical_lane
++            lane_class=historical_lane()
++        self.lanes=[lane_class(self.model,saved['statistics'],limits[i],metadata['execution_adapter'],self.device) for i in range(count)]
+     def act(self,packet,diagnostics,active,**kwargs):
+         commands=packet['actuator_target_rad'].clone()
+         for lane,running in enumerate(active):
+diff --git a/visuotactile/vitac_data.py b/visuotactile/vitac_data.py
+index 25fdb454..1e660c21 100644
+--- a/visuotactile/vitac_data.py
++++ b/visuotactile/vitac_data.py
+@@ -9,7 +9,7 @@ import torch
+ from torch.utils.data import Dataset
+ 
+ CAMERAS = ('fixed_high', 'fixed_side', 'wrist_rgbd')
+-FINGERS = ('thumb', 'index', 'middle', 'ring', 'pinky')
++FINGERS = ('index', 'middle', 'ring', 'thumb', 'pinky')
+ IMAGE_HW = (180, 320)
+ 
+ 
+diff --git a/visuotactile/vitac_evaluation.py b/visuotactile/vitac_evaluation.py
+index 6c937d91..60191aa7 100644
+--- a/visuotactile/vitac_evaluation.py
++++ b/visuotactile/vitac_evaluation.py
+@@ -48,7 +48,7 @@ def register(root,configuration):
+     if len(seeds)!=32 or len(set(seeds))!=32:raise ValueError('Exactly32 unique preregistered families required')
+     import re
+     pattern=re.compile(r'(?<![0-9])(?:'+ '|'.join(map(str,seeds))+r')(?![0-9])')
+-    names={'plan.json','registration.json','registry.json','data.json','manifest.json','families.json','family_registry.json'}
++    names={'plan.json','registration.json','registry.json','data.json','manifest.json','families.json','family_registry.json','evaluation_registration.json'}
+     checked=[];overlaps=[]
+     paths=subprocess.check_output(['rg','--files','outputs/visuotactile','outputs/diagnostics','research_docs/evidence','configs'],text=True).splitlines()
+     for name in paths:
+@@ -103,8 +103,10 @@ def launch(command,out,session,limits):
+ 
+ def make_plan(root,out,session,specs,pairs,cfg,*,test,roles=('V','B')):
+     cases=[]
++    ordered_roles=list(cfg.get('roles',pairs))
+     for index,spec in enumerate(specs):
+-        for role in (('V','B') if spec['seed']%2==0 else ('B','V')):
++        offset=spec['seed']%len(ordered_roles)
++        for role in ordered_roles[offset:]+ordered_roles[:offset]:
+             if role not in roles:continue
+             cases.append(dict(name=f'{role}_{spec["seed"]}',role=role,spec=spec,video=False,opportunity='autonomous'))
+     plan=dict(kind='autonomous',batch=copy.deepcopy(cfg['template_batch']),
+@@ -116,7 +118,7 @@ def make_plan(root,out,session,specs,pairs,cfg,*,test,roles=('V','B')):
+                 test_used=test,expert_permission=False,observe_only=True,paired_queue=True,
+                 record_sampler_rng=True,sampler_episode_seed=7091,
+                 cohort='frozen novel family comparison' if test else 'already-opened development acceptance')
+-    plan['batch'].update(lanes=cfg['lanes'],seed=specs[0]['seed'],ordering='Alternating V/B per family; native indexed reset; independent observable pairing audit')
++    plan['batch'].update(lanes=len(cases),seed=specs[0]['seed'],ordering='Alternating V/B per family; native indexed reset; independent observable pairing audit')
+     if test:plan['holdout_contract']='layout_final_test_v1'
+     else:plan.pop('holdout_contract',None)
+     out.mkdir(parents=True,exist_ok=False)
+@@ -178,21 +180,31 @@ def run(root,configuration):
+     owner=Path(cfg['resource_root']).resolve();session=read_json(owner/'session.json')
+     for p,h in sources().items():
+         if p in cfg.get('required_sources',{}) and cfg['required_sources'][p]!=h:raise ValueError('Frozen source drift: '+p)
+-    final=root/'training/epoch60.pt'
+-    if not (root/'training/complete.json').exists():raise ValueError('Complete formal training required')
+     baseline=copy.deepcopy(cfg['baseline'])
+-    for key in ('frontend','backend'):baseline[key]=str((PROJECT/baseline[key]).resolve())
+     for key in ('frontend','backend'):
++        baseline[key]=str((PROJECT/baseline[key]).resolve())
+         if sha256(baseline[key])!=baseline[key+'_sha256']:raise ValueError('Frozen B changed')
+-    pairs=dict(V=dict(policy_kind='vitacformer',checkpoint=str(final),checkpoint_sha256=sha256(final),
+-                      execution_adapter=baseline['execution_adapter'],selection='fixed_epoch60'),B=baseline)
+-    stage=cfg['stage'];base=root/('final32' if stage=='test' else 'development')
++    stage=cfg['stage'];pairs={}
++    if stage=='aggregation_development':
++        old=PROJECT/'outputs/visuotactile/run/vitacformer_migration_20261129_01/training/epoch60.pt'
++        if sha256(old)!='841a3e8d931d65fc8bee287364dcba9398f934dba2143652bdf283b4bdf99f98':raise ValueError('Frozen old V changed')
++        for role in ('old','author'):
++            pairs[role]=dict(policy_kind='vitacformer',checkpoint=str(old),checkpoint_sha256=sha256(old),execution_adapter=baseline['execution_adapter'],
++                diagnostic_aggregation='historical_c0a' if role=='old' else None,selection='diagnostic frozen old epoch60')
++    else:
++        for role,readout in [('first',0),('last',6)]:
++            final=root/role/'training/epoch60.pt'
++            if not (final.parent/'complete.json').exists():raise ValueError('Both complete formal trainings required')
++            pairs[role]=dict(policy_kind='vitacformer',checkpoint=str(final),checkpoint_sha256=sha256(final),execution_adapter=baseline['execution_adapter'],decoder_readout=readout,selection='fixed_epoch60')
++        pairs['B']=baseline
++    roles=list(pairs)
++    base=root/('final32' if stage=='test' else 'aggregation_development' if stage=='aggregation_development' else 'development')
+     base.mkdir(exist_ok=True)
+     if stage=='test':
+-        acceptance=root/'development/acceptance.json'
++        acceptance=root/'aggregation_development/acceptance.json'
+         if not acceptance.exists() or not read_json(acceptance)['software_accepted']:raise ValueError('Native development acceptance required')
+         frozen=dict(utc=time.time(),pairs=pairs,source_sha256=sources(),registration_sha256=sha256(root/'evaluation_registration.json'),
+-                    locked_config_sha256=sha256(root/'locked_config.json'),metrics=registration['configuration']['metrics'],
++                    locked_config_sha256={r:sha256(root/r/'locked_config.json') for r in ('first','last')},metrics=registration['configuration']['metrics'],
+                     retries=registration['retry_rule'],selection='fixed_epoch60',denominator_per_policy=32)
+         freeze=base/'freeze.json'
+         if freeze.exists():
+@@ -201,17 +213,16 @@ def run(root,configuration):
+                 if prior[key]!=frozen[key]:raise ValueError('Final comparison freeze changed: '+key)
+         else:atomic_json(freeze,frozen)
+         specs=registration['families']
+-    elif stage=='development':specs=registration['development']
++    elif stage in ('development','aggregation_development'):specs=registration['development']
+     else:raise ValueError('Explicit development or test stage required')
+-    if stage=='development':
+-        positive_control(base,session,cfg,specs[0])
++
+     complete={};attempts=[]
+     # One physical wave per family: both policies see the same native task batch.
+     for index,spec in enumerate(specs):
+         for attempt in range(1,cfg['max_technical_attempts']+1):
+             out=base/f'family{index:02d}_attempt{attempt:02d}'
+             if not out.exists():
+-                missing=[r for r in ('V','B') if (spec['family'],r) not in complete]
++                missing=[r for r in roles if (spec['family'],r) not in complete]
+                 plan=make_plan(root,out,session,[spec],pairs,cfg,test=stage=='test',roles=missing)
+                 cmd=[sys.executable,'-m','tools.tight_evaluate','--output',str(out)]
+                 if stage=='test':cmd.append('--allow-registered-heldout')
+@@ -225,13 +236,13 @@ def run(root,configuration):
+                         key=(spec['family'],case['role'])
+                         if key not in complete:complete[key]=dict(path=str(path),result=result)
+             attempts.append(dict(output=str(out),family=spec['family'],attempt=attempt,
+-                                 completed_roles=[r for r in ('V','B') if (spec['family'],r) in complete]))
+-            atomic_json(base/'progress.json',dict(completed=len(complete),expected=len(specs)*2,attempts=attempts,utc=time.time()))
+-            if all((spec['family'],r) in complete for r in ('V','B')):break
++                                 completed_roles=[r for r in roles if (spec['family'],r) in complete]))
++            atomic_json(base/'progress.json',dict(completed=len(complete),expected=len(specs)*len(roles),attempts=attempts,utc=time.time()))
++            if all((spec['family'],r) in complete for r in roles):break
+             # The next attempt contains only technically missing opportunities.
+     rows=[dict(family=k[0],role=k[1],**v) for k,v in complete.items()]
+     atomic_json(base/'outcomes.json',rows)
+-    if stage=='development':atomic_json(base/'acceptance.json',dict(software_accepted=len(rows)==2*len(specs) and all(r['result'].get('legal') for r in rows),
+-        opportunities=len(rows),strict_successes={r:sum(bool(x['result']['success']) for x in rows if x['role']==r) for r in ('V','B')},
++    if stage in ('development','aggregation_development'):atomic_json(base/'acceptance.json',dict(software_accepted=len(rows)==len(roles)*len(specs) and all(r['result'].get('legal') for r in rows),
++        opportunities=len(rows),strict_successes={r:sum(bool(x['result']['success']) for x in rows if x['role']==r) for r in roles},
+         selection_unchanged='fixed_epoch60; development results do not select another checkpoint'))
+-    atomic_json(base/'complete.json',dict(opportunities=len(rows),denominator=len(specs)*2,utc=time.time(),all_software_complete=len(rows)==len(specs)*2))
++    atomic_json(base/'complete.json',dict(opportunities=len(rows),denominator=len(specs)*len(roles),utc=time.time(),all_software_complete=len(rows)==len(specs)*len(roles)))
+diff --git a/visuotactile/vitac_jobs.py b/visuotactile/vitac_jobs.py
+index ae1ede3e..e83d3d5e 100644
+--- a/visuotactile/vitac_jobs.py
++++ b/visuotactile/vitac_jobs.py
+@@ -6,7 +6,7 @@ from .training_resources import atomic_json
+ from .vitac_data import read_json
+ 
+ 
+-def session(root,owner,phase,*,hours,environment,configuration,resume=False):
++def session(root,owner,phase,*,hours,environment,configuration,resume=False,evaluation_config='configs/vitacformer_evaluation.json'):
+     root=Path(root).resolve();owner=Path(owner).resolve();root.mkdir(parents=True,exist_ok=True)
+     if not 0<hours<=72:raise ValueError('An explicit finite duration in (0,72] hours is required')
+     if owner.exists():raise FileExistsError('Preserve attempted owner identities; choose a fresh session root')
+@@ -29,8 +29,8 @@ def session(root,owner,phase,*,hours,environment,configuration,resume=False):
+         operation='train';args=common+['--session-root',str(owner)]+(['--resume'] if resume else [])
+         stages=[dict(entry='vitac_train',args=args)]
+         if not resume:atomic_json(root/'training_session_binding.json',dict(deadline=env['deadline'],initial_owner=str(owner)))
+-    elif phase in ('development','test'):
+-        operation='evaluate';cfg=copy.deepcopy(read_json('configs/vitacformer_evaluation.json'))
++    elif phase in ('development','test','aggregation_development'):
++        operation='evaluate';cfg=copy.deepcopy(read_json(evaluation_config))
+         cfg.update(stage=phase,resource_root=str(owner));atomic_json(owner/'evaluation.json',cfg)
+         stages=[dict(entry='vitac_evaluate',args=common+['--plan',str(owner/'evaluation.json')])]
+     else:raise ValueError('Explicit prepare/train/development/test phase required')
+diff --git a/visuotactile/vitac_model.py b/visuotactile/vitac_model.py
+index 8e9bbc0c..cd6a496a 100644
+--- a/visuotactile/vitac_model.py
++++ b/visuotactile/vitac_model.py
+@@ -1,30 +1,28 @@
+-"""Dimension adapter around the fixed author ACT/CVAE and cross-modal model."""
+-from types import SimpleNamespace
+-import torch
+-from third_party.vitacformer.detr.models.detr_vae import build
+-
+-
+-def make_model():
+-    args=SimpleNamespace(action_dim=29,qpos_dim=6*29,tactile_dim=30,num_queries=100,
+-                         camera_names=['fixed_high','fixed_side','wrist_rgbd'],use_tactile=True,
+-                         hidden_dim=512,dim_feedforward=3200,nheads=8,enc_layers=4,dec_layers=7,
+-                         dropout=.1,pre_norm=False,position_embedding='sine',backbone='resnet18',
+-                         lr_backbone=1e-5,masks=False,dilation=False)
+-    return build(args)
+-
+-
+-def forward(model,batch,*,teacher=False,posterior=True):
+-    return model(batch['qpos'],batch['image'],None,batch['tactile'],
+-                 actions=batch['actions'] if posterior else None,
+-                 is_pad=~batch['action_valid'] if posterior else None,
+-                 tactile_next=batch['future_tactile'] if teacher else None,
+-                 use_gt_tactile=teacher,tactile_future_valid=batch['future_valid'])
+-
+-
+-def losses(output,batch):
+-    action,_,(mu,logvar),tactile=output
+-    # Public fixed-version padding-zero means, with independent real time masks.
+-    l1=((action-batch['actions']).abs()*batch['action_valid'][...,None]).mean()
+-    tac=((tactile-batch['future_tactile']).abs()*batch['future_valid'][...,None]).mean()
+-    kl=(-.5*(1+logvar-mu.square()-logvar.exp())).sum(-1).mean() if mu is not None else l1*0.
+-    return dict(loss=l1+10*kl+tac,action_l1=l1,tactile_l1=tac,kl=kl)
++"""Local dimensions and batch keys; author ACTPolicy owns model, loss and AdamW."""
++from third_party.vitacformer.policy import ACTPolicy
++from third_party.vitacformer.imitate_episodes import forward_pass
++
++
++def policy_config(decoder_readout=0, **overrides):
++    return dict(action_dim=29,qpos_dim=174,tactile_dim=30,num_queries=100,
++        camera_names=['fixed_high','fixed_side','wrist_rgbd'],use_tactile=True,
++        hidden_dim=512,dim_feedforward=3200,nheads=8,enc_layers=4,dec_layers=7,
++        dropout=.1,pre_norm=False,position_embedding='sine',backbone='resnet18',
++        lr=1e-4,lr_backbone=1e-5,weight_decay=1e-4,masks=False,dilation=False,
++        kl_weight=10,decoder_readout=decoder_readout)|overrides
++
++
++def make_policy(decoder_readout=0, **overrides):
++    return ACTPolicy(policy_config(decoder_readout,**overrides))
++
++
++def make_model(decoder_readout=0):
++    return make_policy(decoder_readout).model
++
++
++def forward(policy,batch,*,teacher=False,posterior=True):
++    data=dict(image=batch['image'],lowdim=batch['qpos'].reshape(-1,6,29),action=batch['actions'],
++        action_mask=~batch['action_valid'],tactile=batch['tactile'].reshape(-1,18,30),
++        tactile_next=batch['future_tactile'],tactile_valid=batch['future_valid'])
++    return forward_pass(data,policy,None,batch['qpos'].device,True,
++        use_gt_tactile=teacher,already_normalized=True,posterior=posterior)
+diff --git a/visuotactile/vitac_report.py b/visuotactile/vitac_report.py
+index 7e857a08..c77f330d 100644
+--- a/visuotactile/vitac_report.py
++++ b/visuotactile/vitac_report.py
+@@ -118,11 +118,13 @@ def initial_pair_error(left,right):
+                 scope='Base-relative observable poses, q/qdot, velocities and initial actuator targets; hidden physics state not claimed identical')
+ 
+ 
+-def collect(root,stage='final32'):
++def collect(root,stage='final32',roles=None):
++    from itertools import combinations
+     root=Path(root);reg=read_json(root/'evaluation_registration.json');specs=reg['families'] if stage=='final32' else reg['development']
++    roles=roles or reg['configuration'].get('roles',['V','B'])
+     out=root/stage;rows=[];pairrows=[];chosen={}
+     for index,spec in enumerate(specs):
+-        for role in ('V','B'):
++        for role in roles:
+             for attempt in sorted(out.glob(f'family{index:02d}_attempt*')):
+                 result=attempt/f'{role}_{spec["seed"]}'/'result.json'
+                 if result.exists() and read_json(result).get('software_complete'):
+@@ -131,30 +133,30 @@ def collect(root,stage='final32'):
+             complete=bool(r.get('software_complete'));directory=p.parent if p else None
+             metrics=episode_metrics(directory) if directory and r.get('legal') else dict(geometry_observed=False)
+             reasons=r.get('reasons',{})
+-            row=dict(family=spec['family'],seed=spec['seed'],role=role,strict_success=bool(complete and r.get('success')),
++            rows.append(dict(family=spec['family'],seed=spec['seed'],role=role,strict_success=bool(complete and r.get('legal') and r.get('success')),
+                 software_complete=complete,legal=r.get('legal'),technical_incomplete=not complete,
+                 steps=r.get('steps'),timeout=bool(reasons.get('timeout')),fall=bool(reasons.get('fall')),
+                 other_physical_termination=bool(reasons.get('dropped') or reasons.get('hand_far')),
+-                preaction_collision_rejection=bool(complete and not r.get('legal')),result_path=str(p) if p else None,
+-                **metrics)
+-            rows.append(row)
+-        a,b=(chosen.get((spec['family'],role)) for role in ('V','B'))
+-        pairing=None
+-        if a and b and (a.parent/'paired_initial_values.json').exists() and (b.parent/'paired_initial_values.json').exists():
+-            pairing=initial_pair_error(a.parent,b.parent)
+-        pairrows.append(dict(family=spec['family'],V_result=str(a) if a else None,B_result=str(b) if b else None,
+-                             both_software_complete=bool(a and b),initial_pairing=pairing))
++                preaction_collision_rejection=bool(complete and not r.get('legal')),result_path=str(p) if p else None,**metrics))
++        for left,right in combinations(roles,2):
++            x,y=(chosen.get((spec['family'],role)) for role in (left,right));pairing=None
++            if x and y and all((p.parent/'paired_initial_values.json').exists() for p in (x,y)):
++                pairing=initial_pair_error(x.parent,y.parent)
++            pairrows.append(dict(family=spec['family'],left=left,right=right,left_result=str(x) if x else None,right_result=str(y) if y else None,
++                both_software_complete=bool(x and y),both_legal_complete=bool(x and y and read_json(x).get('legal') and read_json(y).get('legal')),initial_pairing=pairing))
+     n=len(specs);summary={}
+-    for role in ('V','B'):
++    for role in roles:
+         subset=[r for r in rows if r['role']==role];k=sum(r['strict_success'] for r in subset)
+         summary[role]=dict(strict_successes=k,raw_denominator=n,rate=k/n,wilson95=wilson(k,n),
+-                          software_complete=sum(r['software_complete'] for r in subset),technical_incomplete=sum(r['technical_incomplete'] for r in subset),
+-                          stages={key:sum(bool(r.get(key)) for r in subset) for key in ('held12','held_near_hole60','first_native15mm_gate','native_cumulative10_first_subgoal','timeout','fall','preaction_collision_rejection')})
+-    aligned=[s['family'] for s in specs if all((s['family'],r) in chosen for r in ('V','B'))]
+-    index={(r['family'],r['role']):r for r in rows}
+-    contrast=paired_interval([index[(f,'V')]['strict_success'] for f in aligned],[index[(f,'B')]['strict_success'] for f in aligned])
+-    atomic_json(out/'summary.json',dict(policies=summary,paired=contrast,initial_pairs=pairrows,
+-        total_raw_opportunities=n*2,software_complete=sum(r['software_complete'] for r in rows),
++            software_complete=sum(r['software_complete'] for r in subset),legal_complete=sum(r['software_complete'] and bool(r['legal']) for r in subset),
++            technical_incomplete=sum(r['technical_incomplete'] for r in subset),collision_rejected=sum(r['preaction_collision_rejection'] for r in subset),
++            stages={key:sum(bool(r.get(key)) for r in subset) for key in ('held12','held_near_hole60','first_native15mm_gate','native_cumulative10_first_subgoal','timeout','fall','preaction_collision_rejection')})
++    index={(r['family'],r['role']):r for r in rows};contrasts={}
++    for left,right in combinations(roles,2):
++        aligned=[s['family'] for s in specs if all(index[(s['family'],r)]['software_complete'] and index[(s['family'],r)]['legal'] for r in (left,right))]
++        contrasts[left+'-'+right]=paired_interval([index[(f,left)]['strict_success'] for f in aligned],[index[(f,right)]['strict_success'] for f in aligned])
++    atomic_json(out/'summary.json',dict(policies=summary,paired=contrasts,initial_pairs=pairrows,
++        total_raw_opportunities=n*len(roles),software_complete=sum(r['software_complete'] for r in rows),
+         held12_rule='>=2 fingers >0.1N in both physics substeps and >=20mm above median z[24:48] for12 consecutive control ticks, earliest tick47; diagnostic only',
+         near_rule='held12 and stage0 native keypoint maximum<=60mm; native15mm gate and cumulative10 subgoal separately reported'))
+     write_csv(out/'per_family.csv',rows);return rows,read_json(out/'summary.json')
+@@ -206,7 +208,7 @@ def plot_curves(source,destination):
+     import matplotlib.pyplot as plt
+     history=read_json(source);epochs=[r['epoch'] for r in history]
+     fig,axes=plt.subplots(1,3,figsize=(12,3.6),layout='constrained')
+-    for ax,key,title in zip(axes,('action_l1','tactile_l1','kl'),('Action L1','Future-force L1','Posterior KL')):
++    for ax,key,title in zip(axes,(('l1','l1_tac','kl') if 'l1' in history[0]['training'] else ('action_l1','tactile_l1','kl')),('Action L1','Future-force L1','Posterior KL')):
+         ax.plot(epochs,[r['training'][key] for r in history],label='Training (posterior)',lw=1.5)
+         if key!='kl':ax.plot(epochs,[r['validation'][key] for r in history],label='Validation (prior, predicted force)',lw=1.5)
+         ax.axvline(45.5,color='gray',ls='--',lw=1,label='Teacher/prediction switch' if key=='action_l1' else None)
+@@ -217,3 +219,41 @@ def plot_curves(source,destination):
+     destination=Path(destination)
+     for suffix in ('png','pdf'):fig.savefig(destination/f'learning_curves.{suffix}',dpi=180)
+     plt.close(fig)
++
++
++def report_readout(root):
++    root=Path(root).resolve();rows,summary=collect(root)
++    collect(root,'aggregation_development',roles=['old','author'])
++    evidence=Path('research_docs/evidence')/root.name;evidence.mkdir(parents=True,exist_ok=True)
++    for folder,names in [('',('evaluation_registration.json','environment.json','common_initialization.json','training_preregistration.json','physical_command_acceptance.json','pipeline_owner.json','pipeline_complete.json')),
++        ('data',('data_contract.json','normalization.json','prepare_complete.json','raw_timestamp_acceptance.json','live_offline_input_parity.json','native_author_parity.json','decoder_gradients.json','aggregation_acceptance.json','small_acceptance_complete.json'))]:
++        for name in names:
++            source=root/folder/name
++            if source.exists():
++                target=evidence/folder/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,target)
++    for role in ('first','last'):
++        dest=evidence/role;dest.mkdir(exist_ok=True)
++        for name in ('locked_config.json','throughput_profile.json','training_session_binding.json'):
++            shutil.copy2(root/role/name,dest/name)
++        training=dest/'training';training.mkdir(exist_ok=True)
++        for name in ('initialization.json','curves.json','complete.json','lr_mass.json'):
++            shutil.copy2(root/role/'training'/name,training/name)
++        with (root/role/'training/updates.jsonl').open('rb') as src,gzip.open(training/'updates.jsonl.gz','wb') as dst:shutil.copyfileobj(src,dst)
++        import torch
++        saved=torch.load(root/role/'training/resume.pt',map_location='cpu',weights_only=False,mmap=True)
++        coverage=saved['coverage'];assert int(coverage.min())==int(coverage.max())==60
++        records=torch.load(root/'data/records.pt',map_location='cpu',weights_only=False,mmap=True)
++        anchors=[dict(identity=identity,anchor=int(a),successful_update_visits=int(coverage[i])) for i,(identity,a) in enumerate((identity,int(a)) for identity,r in records.items() if r['entry']['split']=='train' for a in np.flatnonzero(r['legal']))]
++        write_csv(training/'anchor_coverage.csv',anchors)
++        atomic_json(training/'coverage_summary.json',dict(anchors=len(anchors),minimum=int(coverage.min()),maximum=int(coverage.max()),total_visits=int(coverage.sum()),successful_optimizer_updates=saved['updates'],validation_epochs=len(saved['history'])))
++        plot_curves(training/'curves.json',training)
++        for tail in (root/role/'training').glob('discarded_tail_*.json'):shutil.copy2(tail,training/tail.name)
++    for stage in ('aggregation_development','final32'):export_evaluation(root/stage,evidence/stage)
++    for owner in sorted((root/'owners').iterdir()):
++        dest=evidence/'owners'/owner.name;dest.mkdir(parents=True,exist_ok=True)
++        for source in owner.glob('*.json'):shutil.copy2(source,dest/source.name)
++        for source in owner.glob('*.log'):
++            with source.open('rb') as src,gzip.open(dest/(source.name+'.gz'),'wb') as dst:shutil.copyfileobj(src,dst)
++    for source in (root/'data').glob('author_real_blocks_*.npz'):shutil.copy2(source,evidence/'data'/source.name)
++    for source in root.glob('*.py'):shutil.copy2(source,evidence/source.name)
++    return summary
+diff --git a/visuotactile/vitac_training.py b/visuotactile/vitac_training.py
+index 9b6b961a..2b7912f8 100644
+--- a/visuotactile/vitac_training.py
++++ b/visuotactile/vitac_training.py
+@@ -11,7 +11,8 @@ import numpy as np
+ import torch
+ from torch.utils.data import DataLoader, Subset
+ from .vitac_data import PoolDataset, cache_images, causal_window, image_tensor, load_corpus, fit_statistics, read_json, targets
+-from .vitac_model import make_model, forward, losses
++from .vitac_model import make_policy, forward
++from third_party.vitacformer.scheduler import get_cosine_schedule_with_warmup
+ from .training_resources import atomic_json
+ 
+ 
+@@ -59,73 +60,17 @@ def batch_to(batch,*,augment=False):
+     return {k:(image_tensor(v.cuda(non_blocking=True),augment=augment) if k=='image' else v.cuda(non_blocking=True)) for k,v in batch.items()}
+ 
+ 
+-def optimizer(model):
+-    visual=[p for n,p in model.named_parameters() if p.requires_grad and 'backbones' in n]
+-    other=[p for n,p in model.named_parameters() if p.requires_grad and 'backbones' not in n]
+-    return torch.optim.AdamW([dict(params=other,lr=1e-4,initial_lr=1e-4),
+-                              dict(params=visual,lr=1e-5,initial_lr=1e-5)],weight_decay=1e-4)
+-
+-
+-def learning_rate_factor(step,total,warmup=1000):
+-    """Exact public transformers cosine-with-warmup multiplier (no LR floor)."""
+-    if step<warmup:return float(step)/max(1,warmup)
+-    progress=float(step-warmup)/max(1,total-warmup)
+-    return max(0.,.5*(1.+math.cos(math.pi*progress)))
+-
+-
+-def acceptance(root,config):
+-    seed_all(0);records,stats=corpus(root);chosen=[]
+-    full=next((k,r) for k,r in records.items() if r['entry']['split']=='train' and 'takeover_tick' not in r['entry'])
+-    correction=next((k,r) for k,r in records.items() if 'takeover_tick' in r['entry'])
+-    for (identity,r),a in [(full,int(np.flatnonzero(full[1]['legal'])[40])),(correction,int(np.flatnonzero(correction[1]['legal'])[0])),(full,len(full[1]['time'])-3)]:
+-        actual=causal_window(r['time'],r['q'],r['force_time'],r['force'],r['force_valid'],r['time'][a])
+-        prefix=causal_window(r['time'][:a+1],r['q'][:a+1],r['force_time'][:2*(a+1)],r['force'][:2*(a+1)],r['force_valid'][:2*(a+1)],r['time'][a])
+-        assert np.array_equal(actual['qpos'],prefix['qpos']) and np.array_equal(actual['tactile'],prefix['tactile'])
+-        label=targets(r,a);assert np.max(np.abs((label['actions'][0]+r['q'][a])-r['u'][a]))<1e-6
+-        chosen.append(dict(identity=identity,anchor=a,time_s=float(r['time'][a]),q_t=r['q'][a].tolist(),
+-                           proprio_grid=actual['proprio_grid'].tolist(),tactile_grid=actual['tactile_grid'].tolist(),
+-                           raw_force_N=actual['tactile'][:,:15].tolist(),relative_force_N=actual['tactile'][:,15:].tolist(),
+-                           relative_command=label['actions'][0].tolist(),restored_absolute_command=(label['actions'][0]+r['q'][a]).tolist(),
+-                           expert_command=r['u'][a].tolist(),valid_action_slots=int(label['action_valid'].sum()),valid_future_force_slots=int(label['future_valid'].sum()),
+-                           input_prefix_parity=True))
+-    sample_records={k:records[k] for k in {full[0],correction[0]}}
+-    cache_images(sample_records,root/'rgb180x320')
+-    ds=PoolDataset(sample_records,stats,root/'rgb180x320','train')
+-    indices=np.linspace(0,len(ds)-1,8,dtype=int).tolist();batch=batch_to(next(iter(DataLoader(Subset(ds,indices),batch_size=8))))
+-    model=make_model().cuda();opt=optimizer(model);start=time.time();values=[];gradient={}
+-    model.eval()
+-    with torch.no_grad():
+-        before=losses(forward(model,batch,posterior=False),batch)
+-        prediction=forward(model,batch,posterior=False)[0]
+-        changed=dict(batch,future_tactile=batch['future_tactile']+137.,actions=batch['actions']-77.)
+-        alternate=forward(model,changed,posterior=False)[0]
+-        assert torch.equal(prediction,alternate),'Future labels changed a causal deployment prediction'
+-    for step in range(32):
+-        model.train();opt.zero_grad(set_to_none=True);value=losses(forward(model,batch,teacher=step<24),batch);value['loss'].backward()
+-        if step==0:
+-            for tag,token in [('vision','backbones'),('future_force','tactile_head'),('action','action_head')]:
+-                gradient[tag]=sum(float(p.grad.detach().float().norm()) for n,p in model.named_parameters() if token in n and p.grad is not None)
+-            assert all(math.isfinite(v) and v>0 for v in gradient.values())
+-        opt.step();values.append({k:float(v.detach()) for k,v in value.items()})
+-    model.eval()
+-    with torch.no_grad():after=losses(forward(model,batch,posterior=False),batch)
+-    assert np.mean([v['loss'] for v in values[-4:]])<np.mean([v['loss'] for v in values[:4]]),'Small real-sample fitting did not improve'
+-    atomic_json(root/'adaptation_acceptance.json',dict(samples=chosen,gradient_norms=gradient,debug_steps=32,
+-        debug_weights_discarded=True,formal_updates=0,future_label_invariance=True,without_action_posterior=True,
+-        debug_history=values,prior_before={k:float(v) for k,v in before.items()},prior_after={k:float(v) for k,v in after.items()},wall_s=time.time()-start))
+-
+-
+ def profile(root,config):
+     seed_all(0);ds=dataset(root,'train');available=[i for i,(identity,a) in enumerate(ds.anchors) if (root/'rgb180x320'/(identity+'.npy')).exists()]
+-    model=make_model().cuda();opt=optimizer(model);rows=[];best=0
+-    for micro in [8,16,32]:
++    model=make_policy(config.get("decoder_readout",0)).cuda();opt=model.configure_optimizers();rows=[];best=0
++    for micro in [4,8,16]:
+         subset=Subset(ds,[available[i%len(available)] for i in range(micro)])
+         batch=batch_to(next(iter(DataLoader(subset,batch_size=micro))))
+         try:
+             for teacher in [True,False]:
+                 torch.cuda.reset_peak_memory_stats();torch.cuda.synchronize();start=time.perf_counter()
+                 for step in range(3):
+-                    model.train();opt.zero_grad(set_to_none=True);v=losses(forward(model,batch,teacher=teacher),batch);v['loss'].backward();opt.step()
++                    model.train();opt.zero_grad(set_to_none=True);v=forward(model,batch,teacher=teacher);v['loss'].backward();opt.step()
+                 torch.cuda.synchronize();elapsed=(time.perf_counter()-start)/3
+                 free,total=torch.cuda.mem_get_info();peak=torch.cuda.max_memory_allocated()
+                 rows.append(dict(microbatch=micro,teacher=teacher,seconds_per_micro_update=elapsed,peak_allocated=peak,free_after=free))
+@@ -151,7 +96,7 @@ def validate(model,ds,micro):
+     model.eval();totals={};samples=0
+     with torch.no_grad():
+         for raw in DataLoader(ds,batch_size=micro,num_workers=2,pin_memory=True):
+-            batch=batch_to(raw);n=len(batch['qpos']);value=losses(forward(model,batch,posterior=False),batch)
++            batch=batch_to(raw);n=len(batch['qpos']);value=forward(model,batch,posterior=False)
+             for k,v in value.items():totals[k]=totals.get(k,0.)+float(v)*n
+             samples+=n
+     return {k:v/samples for k,v in totals.items()}|dict(anchors=samples,mode='prior_z0_predicted_future_tactile')
+@@ -160,14 +105,23 @@ def validate(model,ds,micro):
+ def train(root,config,session_root,*,resume=False):
+     from .state_resources import lease_for
+     locked=read_json(root/'locked_config.json');assert locked['epochs']==60 and locked['teacher_epochs']==45 and locked['seed']==0
++    if locked['decoder_readout']!=config['decoder_readout']:raise ValueError('Requested/checkpoint readout mismatch')
+     session=read_json(session_root/'session.json');lease=lease_for(session_root,deadline=session['deadline'])
+-    seed_all(0);train_ds=dataset(root,'train');val_ds=dataset(root,'validation');model=make_model().cuda();opt=optimizer(model)
++    for required in (root.parent/'data/small_acceptance_complete.json',root.parent/'aggregation_development/acceptance.json'):
++        if not required.exists() or not read_json(required).get('passed',read_json(required).get('software_accepted')):
++            raise ValueError('Required acceptance is incomplete: '+str(required))
++    seed_all(0);train_ds=dataset(root,'train');val_ds=dataset(root,'validation');model=make_policy(config.get("decoder_readout",0)).cuda();opt=model.configure_optimizers()
++    scheduler=get_cosine_schedule_with_warmup(opt,1000,locked['expected_updates'])
++    common=Path(locked['initial_state'])
++    initial=torch.load(common,map_location='cpu',weights_only=False)
++    model.model.load_state_dict(initial['model'])
++    if sha(common)!=locked['initial_state_sha256']:raise ValueError('Shared initial weights changed')
+     output=root/'training';output.mkdir(exist_ok=True);updates=0;epoch=1;cursor=0;history=[];coverage=np.zeros(len(train_ds),np.int16)
+     epoch_sums={};epoch_seen=0
+     if resume:
+         saved=torch.load(output/'resume.pt',map_location='cpu',weights_only=False)
+         assert saved['config']==locked and saved['normalization_sha256']==sha(root/'normalization.json')
+-        model.load_state_dict(saved['model']);opt.load_state_dict(saved['optimizer'])
++        model.model.load_state_dict(saved['model']);opt.load_state_dict(saved['optimizer']);scheduler.load_state_dict(saved['scheduler'])
+         updates=saved['updates'];epoch=saved['epoch'];cursor=saved['cursor'];history=saved['history'];coverage=saved['coverage']
+         epoch_sums=saved['epoch_sums'];epoch_seen=saved['epoch_seen']
+         torch.set_rng_state(saved['torch_rng']);torch.cuda.set_rng_state_all(saved['cuda_rng']);np.random.set_state(saved['numpy_rng']);random.setstate(saved['python_rng'])
+@@ -180,7 +134,7 @@ def train(root,config,session_root,*,resume=False):
+             receipts.write_text(''.join(json.dumps(r)+'\n' for r in durable))
+     elif (output/'resume.pt').exists():raise ValueError('Existing training requires explicit full-state --resume')
+     def checkpoint(current_epoch,next_cursor):
+-        atomic_torch(output/'resume.pt',dict(model=model.state_dict(),optimizer=opt.state_dict(),updates=updates,
++        atomic_torch(output/'resume.pt',dict(model=model.model.state_dict(),optimizer=opt.state_dict(),scheduler=scheduler.state_dict(),updates=updates,
+             epoch=current_epoch,cursor=next_cursor,history=history,coverage=coverage,config=locked,
+             normalization_sha256=sha(root/'normalization.json'),epoch_sums=epoch_sums,epoch_seen=epoch_seen,
+             torch_rng=torch.get_rng_state(),cuda_rng=torch.cuda.get_rng_state_all(),numpy_rng=np.random.get_state(),python_rng=random.getstate()))
+@@ -189,7 +143,7 @@ def train(root,config,session_root,*,resume=False):
+         atomic_json(output/'initialization.json',dict(seed=0,pretrained_source='https://download.pytorch.org/models/resnet18-f37072fd.pth',
+             pretrained_sha256=sha(Path(torch.hub.get_dir())/'checkpoints/resnet18-f37072fd.pth'),
+             author_task_weights=False,author_demonstrations=False,normalization_sha256=sha(root/'normalization.json'),
+-            locked_config_sha256=sha(root/'locked_config.json'),utc=time.time()))
++            locked_config_sha256=sha(root/'locked_config.json'),initial_state=str(common),initial_state_sha256=sha(common),utc=time.time()))
+         checkpoint(1,0)
+     for ep in range(epoch,61):
+         model.train();teacher=ep<=45;order=torch.randperm(len(train_ds),generator=torch.Generator().manual_seed(ep)).tolist();start_batch=cursor if ep==epoch else 0
+@@ -199,26 +153,26 @@ def train(root,config,session_root,*,resume=False):
+         for bi,raw in enumerate(loader,start_batch):
+             with lease.block():
+                 actual=len(raw['qpos']);opt.zero_grad(set_to_none=True)
+-                factor=learning_rate_factor(updates,total_updates)
+-                for group in opt.param_groups:group['lr']=group['initial_lr']*factor
+                 metric={}
+                 for lo in range(0,actual,micro):
+                     batch=batch_to({k:v[lo:lo+micro] for k,v in raw.items()},augment=True)
+-                    value=losses(forward(model,batch,teacher=teacher),batch);weight=len(batch['qpos'])/actual
++                    value=forward(model,batch,teacher=teacher);weight=len(batch['qpos'])/actual
+                     if not torch.isfinite(value['loss']):raise FloatingPointError('Non-finite real-batch loss; optimizer not committed')
+                     (value['loss']*weight).backward()
+                     for k,v in value.items():metric[k]=metric.get(k,0.)+float(v.detach())*weight
+                 if not torch.stack([torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None]).all():raise FloatingPointError('Non-finite gradient; optimizer not committed')
+-                opt.step();updates+=1;coverage[np.asarray(order[bi*128:bi*128+actual])]+=1;seen+=actual
++                used_lr=opt.param_groups[0]["lr"];opt.step();scheduler.step();updates+=1;coverage[np.asarray(order[bi*128:bi*128+actual])]+=1;seen+=actual
+                 for k,v in metric.items():sums[k]=sums.get(k,0.)+v*actual
+                 epoch_sums=sums;epoch_seen=seen
+-                with (output/'updates.jsonl').open('a') as f:f.write(json.dumps(dict(epoch=ep,update=updates,batch=bi,anchors=actual,teacher=teacher,lr=opt.param_groups[0]['lr'],metrics=metric,utc=time.time()))+'\n')
++                with (output/'updates.jsonl').open('a') as f:f.write(json.dumps(dict(epoch=ep,update=updates,batch=bi,anchors=actual,teacher=teacher,lr=used_lr,metrics=metric,utc=time.time()))+'\n')
+                 atomic_json(output/'status.json',dict(epoch=ep,next_batch=bi+1,successful_updates=updates,anchors_this_attempt_epoch=seen,teacher=teacher,wall_s=time.time()-start,utc=time.time()))
+                 if updates%100==0:checkpoint(ep,bi+1)
+         validation=validate(model,val_ds,micro)
+         history.append(dict(epoch=ep,updates=updates,teacher=teacher,training={k:v/seen for k,v in sums.items()},validation=validation,epoch_wall_s=time.time()-epoch_start))
+         atomic_json(output/'curves.json',history);epoch_sums={};epoch_seen=0;checkpoint(ep+1,0);cursor=0
+         if ep in [45,60]:
+-            atomic_torch(output/f'epoch{ep:02d}.pt',dict(model=model.state_dict(),config=locked,statistics=read_json(root/'normalization.json'),epoch=ep,updates=updates,coverage_min=int(coverage.min()),coverage_max=int(coverage.max()),upstream_commit=locked['upstream_commit']))
++            atomic_torch(output/f'epoch{ep:02d}.pt',dict(model=model.model.state_dict(),config=locked,statistics=read_json(root/'normalization.json'),epoch=ep,updates=updates,coverage_min=int(coverage.min()),coverage_max=int(coverage.max()),upstream_commit=locked['upstream_commit']))
++    receipts=[json.loads(x) for x in (output/'updates.jsonl').read_text().splitlines()]
++    atomic_json(output/'lr_mass.json',dict(all_steps=sum(r['lr'] for r in receipts),prediction_steps=sum(r['lr'] for r in receipts if not r['teacher']),prediction_fraction=sum(r['lr'] for r in receipts if not r['teacher'])/sum(r['lr'] for r in receipts)))
+     assert updates==locked['expected_updates'] and int(coverage.min())==60 and int(coverage.max())==60
+     atomic_json(output/'complete.json',dict(epoch=60,successful_updates=updates,anchors_per_epoch=len(train_ds),training_anchors=len(train_ds)*60,coverage_min=int(coverage.min()),coverage_max=int(coverage.max()),teacher_epochs=45,prediction_epochs=15,final_sha256=sha(output/'epoch60.pt'),wall_s=time.time()-start,normalization_sha256=sha(root/'normalization.json'),selection='fixed_epoch60'))

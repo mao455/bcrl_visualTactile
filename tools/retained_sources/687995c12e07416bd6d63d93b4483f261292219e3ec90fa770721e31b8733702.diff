@@ -1,0 +1,79 @@
+--- preserved_v3/export_final_evidence_recovery10.py
++++ inactive_v4/export_final_evidence_recovery10.py
+@@ -32,15 +32,19 @@
+     'wait_main_shared06/reviewed_main_exit.json')
+ 
+ 
+-# Only this exact, mandatory lightweight JSON may traverse a directory named
+-# caches. Every sibling and all payload formats retain the pinned base policy.
++# Only these two exact, mandatory lightweight JSON receipts may traverse a
++# directory named caches. The inherited09 receipt is pinned by the actual10
++# registration; current10 is pinned by its final root-reviewed binding. Every
++# sibling and all payload formats retain the pinned base policy.
+ CACHE_PHASE_METADATA_REL=str(Path(AUDIT_REL)/'parallel_rear_recovery10_runtime/caches/pipeline_events.json')
++INHERITED_CACHE_PHASE_METADATA_REL=str(Path(AUDIT_REL)/'parallel_rear_recovery09_runtime/caches/pipeline_events.json')
++CACHE_PHASE_METADATA_PATHS=frozenset((CACHE_PHASE_METADATA_REL,INHERITED_CACHE_PHASE_METADATA_REL))
+ ORIGINAL_SOURCE_PATH=base.source_path
+ 
+ 
+ def source_path(project,relative):
+     relative=base.relpath(relative)
+-    if relative!=CACHE_PHASE_METADATA_REL:
++    if relative not in CACHE_PHASE_METADATA_PATHS:
+         return ORIGINAL_SOURCE_PATH(project,relative)
+     project=Path(project).resolve();path=project/relative
+     common.require(path.resolve().is_relative_to(project),'Metadata source escapes project')
+@@ -155,7 +159,8 @@
+                  'FINAL_RECOVERY10_TOOLS_REVIEW_V2.json','FINAL_EVIDENCE10_HANDOFF_V2.json',
+                  'WATCHER09_RESTORE_METADATA10_V2_AUDIT.json','FINAL_RECOVERY10_RECIPE.md',
+                  'FINAL_RECOVERY10_TOOLS_REVIEW_V3.json','FINAL_EVIDENCE10_HANDOFF_V3.json',
+-                 'FINAL10_V3_PATCH_REVIEW.json'):
++                 'FINAL10_V3_PATCH_REVIEW.json','FINAL_RECOVERY10_TOOLS_REVIEW_V4.json',
++                 'FINAL_EVIDENCE10_HANDOFF_V4.json','ROOT_FINAL10_V3_ADDITIONAL_EXPORT_FINDING.json'):
+         if (audit/name).is_file():add(audit/name,'bounded_recovery10_review_or_preflight')
+     attempts=sorted(p.name for p in audit.iterdir() if p.is_dir() and p.name.startswith('leased_archive_shared') and p.name[len('leased_archive_shared'):].isdigit())
+     for attempt in attempts:
+--- preserved_v3/test_final_evidence_recovery10.py
++++ inactive_v4/test_final_evidence_recovery10.py
+@@ -645,3 +645,41 @@
+     assert exporter.closed_receipt_gate(closed.project,r,a)['status']=='closed'
+     path=a/'collection_noise_recovery05_actual01/noise_audit.json';row=common.read_small(path);row['sampler_seed']=7101;write(path,row)
+     with pytest.raises(ValueError,match='noise certification differs'):exporter.closed_receipt_gate(closed.project,r,a)
++
++
++def test_actual10_inherited09_metadata_path_passes_same_reviewed_inventory(scoped_export_metadata):
++    fixture=scoped_export_metadata
++    path=fixture.project/exporter.INHERITED_CACHE_PHASE_METADATA_REL
++    write(path,[])
++    fixture.binding['small_file_sha256'][str(path.resolve())]=common.sha(path)
++    entries=[dict(source=relative,expected_sha256=common.sha(fixture.project/relative))
++             for relative in sorted(exporter.CACHE_PHASE_METADATA_PATHS)]
++    view=exporter.base.inventory(fixture.project,entries)
++    assert view['file_count']==2
++    assert {row['source'] for row in view['files']}==exporter.CACHE_PHASE_METADATA_PATHS
++    fixture.binding['small_file_sha256'].pop(str(path.resolve()))
++    with pytest.raises(ValueError,match='root-reviewed binding'):
++        exporter.base.inventory(fixture.project,entries)
++
++
++@pytest.mark.parametrize('attempt',[7,8,11,19,90])
++def test_no_other_runtime_cache_phase_receipt_uses_exception(scoped_export_metadata,attempt):
++    fixture=scoped_export_metadata
++    relative=str(Path(exporter.AUDIT_REL)/f'parallel_rear_recovery{attempt:02d}_runtime/caches/pipeline_events.json')
++    write(fixture.project/relative,[])
++    with pytest.raises(ValueError,match='Payload directory forbidden'):
++        exporter.base.inventory(fixture.project,[dict(source=relative)])
++    assert not fixture.calls
++
++
++def test_inherited09_metadata_payload_sibling_and_symlink_stay_rejected(scoped_export_metadata):
++    fixture=scoped_export_metadata
++    path=fixture.project/exporter.INHERITED_CACHE_PHASE_METADATA_REL
++    write(path,[])
++    fixture.binding['small_file_sha256'][str(path.resolve())]=common.sha(path)
++    sibling=path.with_name('payload.json');write(sibling,[])
++    with pytest.raises(ValueError,match='Payload directory forbidden'):
++        exporter.base.inventory(fixture.project,[dict(source=str(sibling.relative_to(fixture.project)))])
++    target=path.with_name('real_events.json');path.rename(target);path.symlink_to(target)
++    with pytest.raises(ValueError,match='cannot use symlinks'):
++        exporter.base.inventory(fixture.project,[dict(source=exporter.INHERITED_CACHE_PHASE_METADATA_REL)])

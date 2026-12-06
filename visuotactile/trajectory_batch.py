@@ -8,7 +8,7 @@ batch is ONE optimizer/EMA update; it is not equivalent to sequential updates.
 import torch
 
 from .continuous_vision import frame_features, causal_visual_readouts
-from .anchor_sampling import planning_anchors, labels, validate_selected_anchors, validate_training_anchors
+from .anchor_sampling import training_anchors, planning_anchors, labels, validate_selected_anchors, validate_training_anchors
 
 
 IDENTITY = 'independent_full_trajectory_batch_v1'
@@ -102,6 +102,7 @@ def encode_trajectories(model, records, episodes, *, selected_anchors=None):
 
 
 def supervised_trajectories(model, records, episodes, *, selected_anchors=None):
+    if selected_anchors is None:selected_anchors=[training_anchors(r) for r in records]
     if selected_anchors is not None:
         if not isinstance(selected_anchors,(tuple,list)) or len(selected_anchors)!=len(records):
             raise ValueError('One explicit selected-anchor tensor per trajectory required')

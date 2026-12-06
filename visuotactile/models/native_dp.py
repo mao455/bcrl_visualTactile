@@ -285,6 +285,13 @@ def encode_segment(model, episode, start, stop):
 
 
 def load_policy(payload, device='cpu', ema=True):
+    if payload.get('identity',{}).get('config',{}).get('method') in ('implicitrdp_fp','visual_history_b'):
+        from ..dual_training import make_model,identity
+        config=payload['identity']['config']
+        if payload['identity']!=identity(config,'frontend') or payload.get('updates',0)<1:raise ValueError('New method identity/update mismatch')
+        model=make_model(config)
+        model.load_state_dict(payload['ema'] if ema else payload['model'],strict=True)
+        return model.to(device).eval()
     stored=payload.get('contract');group=payload.get('group')
     if stored and stored.get('perception_encoder') == 'transdex_C_perception_v1':
         from ..transdex_models import load_frontend
@@ -295,7 +302,7 @@ def load_policy(payload, device='cpu', ema=True):
             raise ValueError('Update-zero policy requires a trained hash-bound continuation source')
     from ..position_control import image_contract, continuous_image_contract, visual_auxiliary_image_contract
     from ..visual_pose_aux import ROUTES, VisualPoseHead
-    continuous=[continuous_image_contract(s,h) for s in ('u_expert','q_reached') for h in (24,12)]
+    continuous=[continuous_image_contract(s,h,all_legal=all_legal) for s in ('u_expert','q_reached') for h in (24,12) for all_legal in (False,True)]
     if stored in continuous and stored.get('horizon') == 12 and payload.get('updates',0) < 1:
         raise ValueError('H12 initialization must be trained before deployment')
     auxiliary=[visual_auxiliary_image_contract(s,r) for s in ('u_expert','q_reached') for r in ROUTES]

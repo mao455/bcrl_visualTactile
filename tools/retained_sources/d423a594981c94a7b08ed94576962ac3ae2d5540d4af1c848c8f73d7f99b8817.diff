@@ -1,0 +1,169 @@
+--- preserved_v2/export_final_evidence_recovery10.py
++++ inactive_v3/export_final_evidence_recovery10.py
+@@ -7,6 +7,8 @@
+ """
+ from __future__ import annotations
+ import argparse
++import hashlib
++import stat
+ import importlib.util
+ import json
+ from pathlib import Path
+@@ -28,6 +30,41 @@
+     'driver_main_recovery05/storage_gate.json',
+     'wait_main_shared06/status.json','wait_main_shared06/failure.json',
+     'wait_main_shared06/reviewed_main_exit.json')
++
++
++# Only this exact, mandatory lightweight JSON may traverse a directory named
++# caches. Every sibling and all payload formats retain the pinned base policy.
++CACHE_PHASE_METADATA_REL=str(Path(AUDIT_REL)/'parallel_rear_recovery10_runtime/caches/pipeline_events.json')
++ORIGINAL_SOURCE_PATH=base.source_path
++
++
++def source_path(project,relative):
++    relative=base.relpath(relative)
++    if relative!=CACHE_PHASE_METADATA_REL:
++        return ORIGINAL_SOURCE_PATH(project,relative)
++    project=Path(project).resolve();path=project/relative
++    common.require(path.resolve().is_relative_to(project),'Metadata source escapes project')
++    current=path
++    while current!=project:
++        common.require(not current.is_symlink(),'Scoped metadata source cannot use symlinks')
++        current=current.parent
++    common.require(path.is_file() and stat.S_ISREG(path.stat().st_mode),
++        'Scoped metadata source must be one regular JSON file')
++    common.require(path.suffix=='.json' and path.stat().st_size<=base.MAX_FILE,
++        'Scoped metadata retains the16MiB file limit')
++    binding,_=common.reviewed_binding(project/RUN_REL,project/AUDIT_REL)
++    expected=binding.get('small_file_sha256',{}).get(str(path.resolve()))
++    common.require(isinstance(expected,str) and len(expected)==64,
++        'Scoped cache-phase metadata must be in the root-reviewed binding')
++    raw=common.stable_small(path,maximum=base.MAX_FILE)
++    common.require(hashlib.sha256(raw).hexdigest()==expected,
++        'Scoped cache-phase metadata differs from the root-reviewed SHA')
++    rows=json.loads(raw)
++    common.require(isinstance(rows,list),'Scoped cache-phase metadata must be a JSON event list')
++    return path
++
++
++base.source_path=source_path
+ 
+ 
+ def closed_receipt_gate(project,run,audit):
+@@ -53,7 +90,7 @@
+         common.require(noise.get('version') == 'paired_collection_native_noise_recovery05_v1'
+             and noise.get('assignments') == 96 and noise.get('paired_assignments') == 48
+             and noise.get('observable_pair_checks') == observed
+-            and noise.get('sampler_seed') == 7101 and noise.get('per_native_plan_draw_shape') == [1,24,29]
++            and noise.get('sampler_seed') == 7091 and noise.get('per_native_plan_draw_shape') == [1,24,29]
+             and noise.get('commit_control_ticks') == 12 and noise.get('cuda_used') is cuda
+             and noise.get('cpu_receipt_checks_passed') == len(rows)
+             and noise.get('uncertified_execution_endpoints') == len(unavailable)
+@@ -116,7 +153,9 @@
+                  'PAIRED_CONTRACT07_ACTUAL_PREFLIGHT.json','FINAL_RECOVERY10_TOOLS_REVIEW.json',
+                  'FINAL_RECOVERY10_TOOLS_REVIEW.md','FINAL_RECOVERY10_TEST_REVIEW_NOTE.txt',
+                  'FINAL_RECOVERY10_TOOLS_REVIEW_V2.json','FINAL_EVIDENCE10_HANDOFF_V2.json',
+-                 'WATCHER09_RESTORE_METADATA10_V2_AUDIT.json','FINAL_RECOVERY10_RECIPE.md'):
++                 'WATCHER09_RESTORE_METADATA10_V2_AUDIT.json','FINAL_RECOVERY10_RECIPE.md',
++                 'FINAL_RECOVERY10_TOOLS_REVIEW_V3.json','FINAL_EVIDENCE10_HANDOFF_V3.json',
++                 'FINAL10_V3_PATCH_REVIEW.json'):
+         if (audit/name).is_file():add(audit/name,'bounded_recovery10_review_or_preflight')
+     attempts=sorted(p.name for p in audit.iterdir() if p.is_dir() and p.name.startswith('leased_archive_shared') and p.name[len('leased_archive_shared'):].isdigit())
+     for attempt in attempts:
+--- preserved_v2/test_final_evidence_recovery10.py
++++ inactive_v3/test_final_evidence_recovery10.py
+@@ -555,3 +555,93 @@
+             rejected.append(index)
+     finally:write(path,original);repin(closed)
+     assert rejected==list(range(33))
++
++
++@pytest.fixture
++def scoped_export_metadata(tmp_path,monkeypatch):
++    project=tmp_path/'project';project.mkdir()
++    path=project/exporter.CACHE_PHASE_METADATA_REL
++    write(path,[])
++    binding={'small_file_sha256':{str(path.resolve()):common.sha(path)}}
++    calls=[]
++    def reviewed(run,audit):
++        assert run==project/exporter.RUN_REL and audit==project/exporter.AUDIT_REL
++        calls.append((str(run),str(audit)));return binding,{'synthetic_root_review':True}
++    monkeypatch.setattr(exporter.common,'reviewed_binding',reviewed)
++    return SimpleNamespace(project=project,path=path,binding=binding,calls=calls)
++
++
++def test_exact_reviewed_cache_phase_metadata_passes_real_pinned_inventory(scoped_export_metadata):
++    fixture=scoped_export_metadata;entry=dict(source=exporter.CACHE_PHASE_METADATA_REL,
++        expected_sha256=common.sha(fixture.path),category='root_reviewed_real_recovery10_source_or_receipt')
++    view=exporter.base.inventory(fixture.project,[entry])
++    assert view['file_count']==1 and view['total_bytes']==fixture.path.stat().st_size
++    assert view['files'][0]['source']==entry['source']
++    assert exporter.base.stable_bytes(fixture.project,entry['source'])==fixture.path.read_bytes()
++    assert len(fixture.calls)==2
++    assert exporter.base.MAX_FILE==16*2**20 and exporter.base.MAX_TOTAL==256*2**20
++
++
++@pytest.mark.parametrize('suffix',['payload.pt','payload.npy','payload.npz','payload.hdf5','payload.json','sibling_events.json'])
++def test_metadata_exception_does_not_admit_any_cache_sibling(scoped_export_metadata,suffix):
++    fixture=scoped_export_metadata;path=fixture.path.parent/suffix;path.write_bytes(b'[]\n')
++    relative=str(path.relative_to(fixture.project))
++    with pytest.raises(ValueError):exporter.base.inventory(fixture.project,[dict(source=relative)])
++    assert not fixture.calls
++
++
++@pytest.mark.parametrize('change',['unbound','wrong_sha','oversize','symlink','nonregular','wrong_json_shape','malformed_json','directory_symlink'])
++def test_exact_exception_retains_binding_size_regular_json_and_symlink_gates(scoped_export_metadata,change):
++    fixture=scoped_export_metadata;path=fixture.path
++    if change=='unbound':fixture.binding['small_file_sha256']={}
++    elif change=='wrong_sha':fixture.binding['small_file_sha256'][str(path.resolve())]='0'*64
++    elif change=='oversize':
++        with path.open('wb') as stream:stream.truncate(16*2**20+1)
++    elif change=='symlink':
++        target=path.parent/'other.json';target.write_bytes(path.read_bytes());path.unlink();path.symlink_to(target)
++    elif change=='nonregular':path.unlink();path.mkdir()
++    elif change=='directory_symlink':
++        directory=path.parent;outside=fixture.project/'other_cache_metadata';directory.rename(outside);directory.symlink_to(outside,target_is_directory=True)
++    else:
++        path.write_bytes(b'{}\n' if change=='wrong_json_shape' else b'{malformed')
++        fixture.binding['small_file_sha256'][str(path.resolve())]=common.sha(path)
++    with pytest.raises(ValueError):exporter.base.inventory(fixture.project,[dict(source=exporter.CACHE_PHASE_METADATA_REL)])
++
++
++def test_scoped_inventory_does_not_relax_aggregate256mib(scoped_export_metadata,monkeypatch):
++    fixture=scoped_export_metadata
++    # The real pinned inventory sums every entry, including this scoped JSON.
++    monkeypatch.setattr(exporter.base,'MAX_TOTAL',fixture.path.stat().st_size)
++    with pytest.raises(ValueError,match='Combined256MiB'):
++        exporter.base.inventory(fixture.project,[dict(source=exporter.CACHE_PHASE_METADATA_REL)]*2)
++
++
++def test_non_scoped_payload_directories_remain_rejected(scoped_export_metadata):
++    fixture=scoped_export_metadata
++    for part in ('cache','caches','visual','visuals','video','videos','features','demonstration'):
++        path=fixture.project/'outputs'/part/'pipeline_events.json';write(path,[])
++        with pytest.raises(ValueError,match='Payload directory forbidden'):
++            exporter.base.inventory(fixture.project,[dict(source=str(path.relative_to(fixture.project)))])
++    assert not fixture.calls
++
++
++def test_collection_noise_gate_retains_actual7091_seed(closed,monkeypatch):
++    a,r=closed.audit,closed.root
++    monkeypatch.setattr(exporter.common,'closure_gate',lambda *_:dict(status='closed'))
++    monkeypatch.setattr(exporter.common,'watcher_closed',lambda *_:{})
++    observed=dict(passed=47,unverified=1,failed=0,all_verified=False)
++    write(a/'collection_integrity_recovery05_actual01/integrity.json',dict(
++        version='paired_collection_integrity_recovery05_v1',cuda_initialized=False,read_only_inputs=True,
++        passed=True,opportunities=96,paired_opportunities=48,observable_pair_checks=observed,
++        full48_observed_initial_states_verified=False))
++    for directory,cuda in [('collection_integrity_recovery05_actual01',False),('collection_noise_recovery05_actual01',True)]:
++        write(a/directory/'noise_audit.json',dict(version='paired_collection_native_noise_recovery05_v1',
++            rows=[],unavailable=[dict(case=f'case{i}',retained_in_denominator=True) for i in range(96)],
++            pairs=[{} for _ in range(48)],assignments=96,paired_assignments=48,observable_pair_checks=observed,
++            sampler_seed=7091,per_native_plan_draw_shape=[1,24,29],commit_control_ticks=12,cuda_used=cuda,
++            cpu_receipt_checks_passed=0,uncertified_execution_endpoints=96,all96_execution_endpoints_certified=False,
++            exact_cuda_full_endpoint_checks=0,student_prefix_cuda_reconstructed=0,observed_takeover_rng_states=0,
++            independent_observed_takeover_rng_claim=False))
++    assert exporter.closed_receipt_gate(closed.project,r,a)['status']=='closed'
++    path=a/'collection_noise_recovery05_actual01/noise_audit.json';row=common.read_small(path);row['sampler_seed']=7101;write(path,row)
++    with pytest.raises(ValueError,match='noise certification differs'):exporter.closed_receipt_gate(closed.project,r,a)

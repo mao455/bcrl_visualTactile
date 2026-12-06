@@ -21,7 +21,7 @@ def rotation_chord(a, b):
 
 class GeometryObjective:
     def __init__(self, metadata, mode=LOSS_ID, commit=12):
-        if mode not in (LOSS_ID, PALM_LOSS_ID) or commit != 12:
+        if mode not in (LOSS_ID, PALM_LOSS_ID) or type(commit) is not int or not 1<=commit<=24:
             raise ValueError('Explicit supported geometry objective/commit required')
         self.mode, self.commit, self.gain = mode, commit, 1.
         self.metadata = metadata
@@ -60,6 +60,9 @@ class GeometryObjective:
         self.last_geometry_metrics = None
         target = torch.where(valid[..., None], command*scale+offset, 0.)
         base = masked_objectives(prediction, target, valid)['B']
+        if getattr(self,'command_only',False):
+            zero=prediction.sum()*0.
+            return dict(base=base,position=zero,rotation=zero)
         if self.mode == PALM_LOSS_ID:
             # The same anchor's first contract.commit actions are actually issued.
             mask = valid & (torch.arange(valid.shape[1], device=valid.device)[None] < self.commit)

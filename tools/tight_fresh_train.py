@@ -38,7 +38,7 @@ def inputs(root,role):
 def new_model(role,statistics,horizon=24):
     torch.manual_seed(2026111401)
     model=NativePolicy('I-HistoryDP',horizon,modality='G00')
-    model.contract=continuous_image_contract('q_reached' if role=='A' else 'u_expert',horizon)
+    model.contract=continuous_image_contract('q_reached' if role=='A' else 'u_expert',horizon,all_legal=True)
     for k,v in statistics.items():getattr(model,k).copy_(v)
     return model.cuda()
 
@@ -49,12 +49,10 @@ def supervised_conditions(model,record,*,episode=None,selected_anchors=None):
         from visuotactile.anchor_sampling import validate_training_anchors
         selected_anchors=validate_training_anchors(record,selected_anchors)
         return encode_dense(model,record,episode=episode,selected_anchors=selected_anchors)
-    c,a=(encode_dense(model,record) if episode is None else encode_dense(model,record,episode=episode))
-    from visuotactile.anchor_sampling import planning_anchors
-    permitted=planning_anchors(record).to(a.device)
-    keep=torch.isin(a,permitted)
-    if not keep.any():raise ValueError('No legal expert planning windows')
-    return c[keep],a[keep]
+    from visuotactile.anchor_sampling import training_anchors
+    selected_anchors=training_anchors(record)
+    return encode_dense(model,record,episode=episode,selected_anchors=selected_anchors)
+
 
 
 def bind_geometry_supervision(objective, records):
@@ -68,7 +66,7 @@ def bind_geometry_supervision(objective, records):
         _, valid = labels(record, anchors, getattr(objective,'horizon',24))
         selected, row = geometry_selection(objective, [(identity, int(t)) for t in anchors],
             {identity: len(record['time'])}, 8091)
-        committed = valid.detach().cpu() & (torch.arange(getattr(objective,'horizon',24))[None] < 12)
+        committed = valid.detach().cpu() & (torch.arange(getattr(objective,'horizon',24))[None] < getattr(objective,'commit',12))
         if (selected & ~committed).any() or row['eligible_commit_count'] != int(committed.sum()):
             raise ValueError('Geometry and supervised commit population differ: ' + identity)
         report[identity] = row
@@ -106,7 +104,7 @@ def gate(root):
 
 
 @torch.no_grad()
-def predict_on_native_clock(model, conditions, anchors):
+def predict_on_native_clock(model, conditions, anchors, *, commit=12):
     """Keep the online DDIM noise stream across unsupervised student prefixes.
 
     DDIM eta=0 consumes one initial Hx29 noise tensor per 5Hz replan. Skipped
@@ -114,16 +112,16 @@ def predict_on_native_clock(model, conditions, anchors):
     """
     ticks=anchors.detach().cpu().tolist()
     if (len(ticks)!=len(conditions) or not ticks or ticks!=sorted(set(ticks))
-            or any(t<0 or t%12 for t in ticks)):
+            or any(t<0 or t%commit for t in ticks)):
         raise ValueError('Expected increasing supervised anchors on the native planning clock')
     generator=torch.Generator(device=conditions.device).manual_seed(7091)
     cursor=0;plans=[]
     for index,tick in enumerate(ticks):
         while cursor<tick:
             torch.randn((1,model.horizon,29),device=conditions.device,generator=generator)
-            cursor+=12
+            cursor+=commit
         plans.append(model.predict(conditions[index:index+1],generator,scheduler_index_mode='host'))
-        cursor+=12
+        cursor+=commit
     return torch.cat(plans)
 
 
@@ -136,7 +134,11 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
         from visuotactile.offline_planning import validate_profile,predict_contiguous
         offline_planning=validate_profile(offline_planning)
     started=time.perf_counter() if offline_planning is not None else None
-    model.eval();errors=[];normalized=[];rows=[];early_errors=[]
+    model.eval();errors=[];normalized=[];rows=[];early_errors=[];full_errors=[]
+    commit=6 if model.contract.get('supervision')=='q_reached' else 3
+    if offline_planning is not None:
+        from visuotactile.offline_planning import matched_profile
+        offline_planning=matched_profile(offline_planning['max_anchors'],model.horizon,commit)
     for i in identities:
         rec=records[i]
         if offline_planning is not None:
@@ -144,14 +146,16 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
             if model.action_scale.is_cuda:torch.cuda.synchronize(model.action_scale.device)
             began=time.perf_counter()
         visual_receipt=None
-        if frozen_visual_io is None:c,a=supervised_conditions(model,rec)
+        from visuotactile.anchor_sampling import planning_anchors
+        selected=planning_anchors(rec,commit=commit)
+        if frozen_visual_io is None:c,a=encode_dense(model,rec,selected_anchors=selected)
         else:
             episode=episode_loader(i) if episode_loader else Episode(rec['source_root'],i,model.group,frozen_visual_io=frozen_visual_io)
             try:
-                c,a=supervised_conditions(model,rec,episode=episode)
+                c,a=encode_dense(model,rec,episode=episode,selected_anchors=selected)
                 visual_receipt=episode.frozen_visual_io_receipt
             finally:del episode
-        if offline_planning is None:pred=predict_on_native_clock(model,c,a)
+        if offline_planning is None:pred=predict_on_native_clock(model,c,a,commit=commit)
         else:
             if c.is_cuda:torch.cuda.synchronize(c.device)
             encoding_seconds=time.perf_counter()-began;began=time.perf_counter();trace={}
@@ -159,15 +163,16 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
             if c.is_cuda:torch.cuda.synchronize(c.device)
             planning_seconds=time.perf_counter()-began
         pred=bounded_targets(pred.flatten(0,1),rec['joint_limits']).reshape_as(pred)
-        truth,valid=labels(rec,a,model.horizon);mask=valid[:,:12];e=(pred[:,:12]-truth[:,:12])[mask]
+        truth,valid=labels(rec,a,model.horizon);mask=valid[:,:commit];e=(pred[:,:commit]-truth[:,:commit])[mask]
+        full_errors.append((pred-truth)[valid].cpu())
         if diagnostics is not None:
             diagnostics.dp_evaluation(diagnostic_epoch,diagnostic_update,diagnostic_split,i,a,
-                pred[:,:12]-truth[:,:12],mask)
+                pred[:,:commit]-truth[:,:commit],mask)
         errors.append(e.cpu());normalized.append((e*model.action_scale).cpu())
         if grasp_phase_report:
-            absolute_ticks=a[:,None]+torch.arange(12,device=a.device)[None]
+            absolute_ticks=a[:,None]+torch.arange(commit,device=a.device)[None]
             early_mask=mask & (absolute_ticks<150)
-            early_errors.append((pred[:,:12]-truth[:,:12])[early_mask].cpu())
+            early_errors.append((pred[:,:commit]-truth[:,:commit])[early_mask].cpu())
         rows.append(dict(identity=i,arm_rmse=float(e[:,:7].square().mean().sqrt()),hand_rmse=float(e[:,7:].square().mean().sqrt())))
         if visual_receipt is not None:rows[-1]['frozen_visual_io']=visual_receipt
         if offline_planning is not None:
@@ -176,8 +181,9 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
     e=torch.cat(errors);n=torch.cat(normalized)
     result=dict(arm_rmse_rad=float(e[:,:7].square().mean().sqrt()),hand_rmse_rad=float(e[:,7:].square().mean().sqrt()),
         selection=float(.5*n[:,:7].square().mean()+.5*n[:,7:].square().mean()),episodes=rows,
-        noise_schedule='seed7091 advances at every native5Hz planning tick, including unsupervised prefixes',
-        scope='teacher-forced full causal prefix; DDIM16 commit12; no autonomy claim')
+        noise_schedule=f'seed7091 advances every {commit} control ticks, including unsupervised prefixes',
+        full_h_mse_rad2=float(torch.cat(full_errors).square().mean()),execution_commit=commit,
+        scope='teacher-forced full causal prefix; DDIM16; full H and used K scored separately; no autonomy claim')
     if grasp_phase_report:
         early=torch.cat(early_errors)
         result['legal_control_ticks_before150']=dict(ticks=len(early),
@@ -193,9 +199,13 @@ def metrics(model,records,identities,*,offline_planning=None,check=None,frozen_v
 def fresh_objective(root,role,data,records,*,geometry_sampling_profile=None,horizon=24):
     """Shared full fresh action objective for training and disposable acceptance."""
     from visuotactile.state_image_loss import GeometryObjective,PALM_LOSS_ID,geometry_loss_context
-    meta=read(root/'metadata.json');objective=GeometryObjective(meta,mode=PALM_LOSS_ID)
+    meta=read(root/'metadata.json');objective=GeometryObjective(meta,mode=PALM_LOSS_ID,commit=6 if role=='A' else 3)
     objective.horizon=horizon
-    objective.weights=dict(position=.3342396121814294,rotation=.029946394754032265)
+    objective.command_only=role=='B'
+    if geometry_sampling_profile is not None:
+        from visuotactile.geometry_sampling import profile
+        geometry_sampling_profile=profile(geometry_sampling_profile.get('max_samples'),commit=objective.commit)
+    objective.weights=dict(position=.3342396121814294,rotation=.029946394754032265) if role=='A' else dict(position=0.,rotation=0.)
     geometry=None;proof=None
     if role=='A':
         base=Path('outputs/visuotactile/run')

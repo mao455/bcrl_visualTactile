@@ -554,10 +554,18 @@ def labels(record, anchors, horizon=64):
     return torch.where(valid[..., None], commands, 0.), valid
 
 
-def planning_anchors(record):
-    """Native anchors with eligible targets in their actual committed prefix."""
+def training_anchors(record, stride=1):
+    """Legal expert starts; sampling stride is independent of H and execution K."""
+    if type(stride) is not int or stride < 1:raise ValueError("Positive training stride required")
     mask,_=supervision_rows(record)
-    anchors=torch.arange(0,len(mask),12,device=mask.device)
+    return mask.nonzero().flatten()[::stride]
+
+
+def planning_anchors(record, commit=12):
+    """Deployment grid; default12 is the explicit archived controller contract."""
+    if type(commit) is not int or commit < 1:raise ValueError("Positive execution commit required")
+    mask,_=supervision_rows(record)
+    anchors=torch.arange(0,len(mask),commit,device=mask.device)
     if record.get('target_window_contract') is None:
         return anchors[mask[anchors]]
-    return anchors[labels(record,anchors,12)[1].any(-1)]
+    return anchors[labels(record,anchors,commit)[1].any(-1)]

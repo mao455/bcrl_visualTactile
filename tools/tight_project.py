@@ -169,6 +169,9 @@ def execute(job, operation):
             atomic_json(root/'project_exit.json',dict(children_reaped=True,utc=time.time()))
 
 def main():
+    if '--method' in sys.argv:
+        from tools.tight_dual import main as dual_main
+        return dual_main(sys.argv[1:])
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('operation',choices=['status','prepare','train','dagger','evaluate'])
     p.add_argument('--config',type=Path,default=PROJECT/'configs/tight_project.json')

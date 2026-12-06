@@ -1,0 +1,111 @@
+--- a/visuotactile/sensor_reuse.py
++++ b/visuotactile/sensor_reuse.py
+@@ -0,0 +1,42 @@
++"""Explicit same-observation geometry reuse for frozen complete policies."""
++import copy
++import numpy as np
++VERSION='current_front_geometry_feedback_reuse_v1'
++
++def configure(controller,saved,configuration):
++ if set(configuration)!=set(saved):raise ValueError('Reuse role population differs')
++ receipts={}
++ for role,model in controller.models.items():
++  spec=configuration[role];payload=saved[role]
++  expected=dict(version=VERSION,frontend_sha256=payload['configuration']['base_sha256'])
++  if spec!=expected:raise ValueError('Explicit frozen frontend reuse identity differs')
++  receipts[role]=[]
++  for lane in model.lanes:
++   front=getattr(lane.base,'frontend_sensor',None);rear=getattr(lane,'sensor_geometry',None)
++   if front is None or rear is None or front.config!=rear.config or front.calibration!=rear.calibration:
++    raise ValueError('Current front and feedback estimators must have identical profiles/calibration')
++   if any(s.episode is not None or s.next_tick or s.records for s in [front,rear]):
++    raise ValueError('Reuse must be installed before any observation')
++   lane.sensor_geometry=front;lane.sensor_geometry_reuse=copy.deepcopy(spec)
++   lane.sensor_geometry_reuse_count=0;lane.sensor_geometry_reuse_last=None
++   receipts[role].append(dict(installed_before_first_observation=True,weights_changed=False,profile=spec))
++ return dict(version=VERSION,roles=receipts,extra_estimator_evaluations=0)
++
++def current(controller,episode,tick):
++ if not hasattr(controller,'sensor_geometry_reuse'):raise ValueError('Geometry reuse is not registered')
++ sensor=controller.base.frontend_sensor
++ if controller.sensor_geometry is not sensor or sensor.episode!=episode or sensor.next_tick!=tick+1 or not sensor.records:
++  raise ValueError('Current frontend estimate is unavailable')
++ row=sensor.records[-1]
++ if row['episode']!=episode or row['tick']!=tick:raise ValueError('Stale geometry cannot enter feedback')
++ key=(episode,tick)
++ if controller.sensor_geometry_reuse_last==key:raise ValueError('Duplicate feedback geometry claim')
++ previous=controller.sensor_geometry_reuse_last
++ if previous is None or previous[0]!=episode:
++  if tick!=0:raise ValueError('Reuse episode must begin at tick0')
++  controller.sensor_geometry_reuse_count=0
++ elif previous!=(episode,tick-1):raise ValueError('Skipped feedback geometry claim')
++ value=np.asarray(row['condition'],dtype=np.float32)
++ if value.shape!=(52,) or not np.isfinite(value).all():raise ValueError('Invalid current geometry')
++ controller.sensor_geometry_reuse_last=key;controller.sensor_geometry_reuse_count+=1
++ return value.copy()
+--- a/visuotactile/gpu_batch_controller.py
++++ b/visuotactile/gpu_batch_controller.py
+@@ -244,12 +244,19 @@
+         if getattr(model.vision, 'transdex', False):
+             inputs['tactile']['spatial'] = C_spatial[:, None].expand(-1, 2, -1, -1)
+         if hasattr(rear,'sensor_geometry'):
+-            observed=[]
+-            for c,lane,tick in zip(controllers,ids,clocks):
+-                sensor_time=c.timings.begin('sensor_geometry',tick)
+-                observed.append(torch.from_numpy(c.sensor_geometry.packet(packet,lane)))
+-                c.timings.finish(sensor_time)
+-            inputs['sensor_geometry']=torch.stack(observed).to(device)[:,None]
++            reuse=[hasattr(c,'sensor_geometry_reuse') for c in controllers]
++            if any(reuse):
++                if not all(reuse) or estimated_front is None:raise ValueError('Incomplete registered geometry reuse')
++                from .sensor_reuse import current
++                for c,tick,b in zip(controllers,clocks,bases):current(c,b.episode,tick)
++                inputs['sensor_geometry']=estimated_front[:,None]
++            else:
++                observed=[]
++                for c,lane,tick in zip(controllers,ids,clocks):
++                    sensor_time=c.timings.begin('sensor_geometry',tick)
++                    observed.append(torch.from_numpy(c.sensor_geometry.packet(packet,lane)))
++                    c.timings.finish(sensor_time)
++                inputs['sensor_geometry']=torch.stack(observed).to(device)[:,None]
+         raw, next_state=rear(inputs,stack_lane_trees([c.state for c in controllers]))
+         gate=p['contact_valid'] & (p['contact_w_N'].norm(dim=-1).amax(-1)>.1)
+         command,delta=rear.compose(nominal,raw[:,0],gate,limits,previous=robot[:,58:87])
+--- a/visuotactile/native_controller.py
++++ b/visuotactile/native_controller.py
+@@ -297,7 +297,11 @@
+                 previous_nominal_valid=torch.tensor([self.previous_nominal is not None]))
+         if hasattr(self,'sensor_geometry'):
+             sensor_time=self.timings.begin('sensor_geometry',tick)
+-            record['sensor_geometry']=torch.from_numpy(self.sensor_geometry.packet(packet))[None]
++            if hasattr(self,'sensor_geometry_reuse'):
++                from .sensor_reuse import current
++                value=current(self,episode,tick)
++            else:value=self.sensor_geometry.packet(packet)
++            record['sensor_geometry']=torch.from_numpy(value)[None]
+             self.timings.finish(sensor_time)
+         inputs=residual_batch([record],0,1,self.device)
+         self.timings.finish(input_measured)
+@@ -362,4 +366,8 @@
+         if hasattr(self,'sensor_geometry'):
+             result['sensor_geometry']=dict(profile=self.sensor_geometry.config,calibration=self.sensor_geometry.calibration,
+                 rows=self.sensor_geometry.records,scope='Actual RGB-D/FK estimates used by the learned student; no truth or expert input')
++            if hasattr(self,'sensor_geometry_reuse'):
++                result['sensor_geometry'].update(reused_from_current_frontend=True,
++                    reuse_count=self.sensor_geometry_reuse_count,extra_estimator_evaluations=0,
++                    timing_scope='Shared frontend estimator timing; duplicate log is not extra computation')
+         return result
+--- a/visuotactile/queued_rollout.py
++++ b/visuotactile/queued_rollout.py
+@@ -239,6 +239,11 @@
+                 graph_receipt=install_controller(controller,saved,plan['denoiser_cuda_graph'])
+                 atomic_json(output/'denoiser_cuda_graph.json',graph_receipt)
+                 metadata['denoiser_cuda_graph']=graph_receipt
++            if plan.get('sensor_geometry_reuse') is not None:
++                from .sensor_reuse import configure
++                reuse_receipt=configure(controller,saved,plan['sensor_geometry_reuse'])
++                atomic_json(output/'sensor_geometry_reuse.json',reuse_receipt)
++                metadata['sensor_geometry_reuse']=reuse_receipt
+             render=RenderLanes(env)
+         if capture or diagnostic:
+             bridge=VectorExpertPositionBridge(env,[10**9]*n,ExpertPositionBridge.speed_scheme)

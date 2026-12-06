@@ -115,7 +115,7 @@ def deterministic_loss(model,records,ids,obj,lease):
                 c,a,_=model.encode(records[identity]);a=a.to(records[identity]['command'].device)
                 from .anchor_sampling import labels
                 y,m=labels(records[identity],a,24)
-                context=projection_batch(obj,[(identity,int(t)) for t in a],c.device)
+                context=projection_batch(obj,[(identity,int(t)) for t in a],c.device,geometry_generator=torch.Generator().manual_seed(8091))
                 loss,parts,_=obj.forward(model,c,y,m,torch.Generator(device='cuda').manual_seed(8091),geometry_context=context)
                 if hasattr(obj,'current_loss_weights'):
                     loss=parts['base']+sum(obj.current_loss_weights[k]*parts[k] for k in obj.current_loss_weights)
@@ -148,11 +148,12 @@ def geometry_selection(objective, selected, lengths, seed=None, *, generator=Non
             record=objective.supervision_records[identity]
             _, supervised=labels(record,torch.tensor([tick],device=record['command'].device),getattr(objective,'horizon',24))
             supervised=supervised[0].detach().cpu()
-        for offset in range(min(12,lengths[identity]-tick)):
+        for offset in range(min(getattr(objective,'commit',12),lengths[identity]-tick)):
             if supervised is not None and not bool(supervised[offset]):continue
             contact=bool(context['stage'][tick+offset]==1 and context['contact_mask'][tick+offset].any())
             candidates[int(contact)].append((row,offset))
-    generator=torch.Generator().manual_seed(seed)
+    if generator is None:
+        generator=torch.default_generator if seed is None else torch.Generator().manual_seed(seed)
     chosen=[]
     for pool in candidates:
         if pool:chosen.append(pool[int(torch.randint(len(pool),(1,),generator=generator))])
@@ -180,7 +181,7 @@ def projection_batch(objective, selected, device, *, selected_mask=None, update_
         if selected_mask is not None:raise ValueError('Supply geometry indices or mask, not both')
         selected_mask=torch.zeros((len(selected),getattr(objective,'horizon',24)),dtype=torch.bool)
         for row,tick in selected_indices:
-            if type(row) is not int or type(tick) is not int or not 0<=row<len(selected) or not 0<=tick<12:
+            if type(row) is not int or type(tick) is not int or not 0<=row<len(selected) or not 0<=tick<getattr(objective,'commit',12):
                 raise ValueError('Explicit geometry indices must be committed row/offset pairs')
             if selected_mask[row,tick]:raise ValueError('Duplicated explicit geometry index')
             selected_mask[row,tick]=True
@@ -203,7 +204,7 @@ def projection_batch(objective, selected, device, *, selected_mask=None, update_
         if selected_mask is None:
             selected_mask,report=geometry_selection(objective,selected,
                 {i:len(context[i]['stage']) for i,t in selected},
-                None if sampling_profile is not None else 8091,generator=geometry_generator,sampling_profile=sampling_profile)
+                None,generator=geometry_generator,sampling_profile=sampling_profile)
             update_selected_count=report['selected_count']
             selection_report=report
         result.update(selected_mask=selected_mask.to(device),update_selected_count=update_selected_count,active=active)

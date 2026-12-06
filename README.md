@@ -1,168 +1,97 @@
-> Tight-Insertion（2026-11-22）：原生接管入口采样修复及 train180 匹配重训完成；选中 A/B 的新增50条、334入口提交槽全部达到50个有效 optimizer step。96次完整自主开发已结束，成功总数增加但旧成功仍丢失；入口同历史误差、补录短诊断及独立终测尚未完成。[实验流程与结果](research_docs/TIGHT_ENTRY_PHASE_20261122.md) · [数据、逐例结果与复核命令](research_docs/evidence/tight_entry_phase_20261121_01/README.md) · [交接](research_docs/SESSION_HANDOFF.md)。
+# Tight-Insertion 双线工程
 
-# Play2Perfect
+本仓库是 [Play2Perfect](https://github.com/kushal2000/play2perfect) 的研究分支，当前入口用于 KUKA 7 + SHARPA 22 的 Tight-Insertion。环境、120 Hz 物理、60 Hz 控制、原生增益、限位、速度限制和评分保持原接口。安装参见 [Isaac Sim / Isaac Lab](docs/isaacsim_installation.md)，本机使用 Python 3.11 的 `.venv_isaacsim/bin/python`。其他机器人代码保留，本轮不启动 PPO、DAgger、采集或封存终测。
 
-### What Matters in Dexterous Play Pretraining for Precise Assembly?
+两种方法独立建模、训练、归一化和缓存，共用原始传感器读取与实际位置执行接口。所有新数据路径相对项目根解析；运行输出仅写入 `outputs/`。旧学生权重已删除，不能再原样回放旧学生。正式训练须从头开始；烟测权重不作为正式初始化。
 
-Official code release for **Play2Perfect**, a 2-stage reinforcement-learning pipeline for
-contact-rich robotic assembly.
-
-📄 **Paper:** https://arxiv.org/abs/2606.26428
-
-https://github.com/user-attachments/assets/6bfafdbc-41f4-472a-aeaa-444f7e50076b
-
-## Overview
-
-Play2Perfect learns precise, contact-rich assembly in two stages:
-
-1. **Play** — pretrain a policy by playing with random objects in free space.
-2. **Finetune** — finetune the play policy on a contact-rich assembly task.
-
-This repository provides:
-
-- **Training** code for both stages in Isaac Sim (Isaac Lab).
-- **Interactive (viser) evaluation** for four assembly tasks using our released checkpoints.
-- A **minimal sim-to-real deployment** reference.
-
-> This release targets **Isaac Sim only**.
-
-## Project structure
+## 输入与目录
 
 ```
-play2perfect/
-├── isaacsimenvs/          # Training: Stage-1 play env + Stage-2 precise-assembly env
-│   ├── train.py           # Single training entry point (both stages)
-│   ├── cfg/               # Hydra task + train configs
-│   └── tasks/{play,precise_assembly}/
-├── evaluation/         # The 4 assembly tasks: problem registry + viser evaluation
-│   ├── problems/          # peg-in-hole, fabrica beam parts 0 & 2, furniture-bench
-│   └── eval_isaacsim.py   # Interactive viser evaluation
-├── rl_games/              # Vendored RL library (PPO + SAPG)
-├── deployment/            # Minimal sim-to-real reference
-├── assets/urdf/           # Robot + task assets
-└── docs/                  # Installation + deployment guides
+configs/                         两线正式和 smoke 配置
+visuotactile/dual_*.py            共用读取、时间索引、训练与执行边界
+visuotactile/implicitrdp_fp/      FP 模型及上游许可、出处
+visuotactile/visual_history_b/   B 前端、独立读出、完整反馈主干
+models、isaacsimenvs、evaluation 原可用项目包（不另建仓库）
+tools/tight_project.py           统一 prepare / train / evaluate 入口
+tools/retained_sources/          经内容去重保留的独有历史源码，不是活动模型
+data/current/                   本轮 manifest、真实观测/掩码与各自统计量
+data/raw/                       保留的独有原始 HDF5，按内容 SHA 命名
+data/provenance/                 原始清单、划分、接管与采集元数据
+data/historical_*/              旧布局、数值及不完整来源，独立于本轮池
+data/retained_catalog.json       原路径到保留文件映射、SHA、用途
+assets/                         机器人、场景与必要标定
+outputs/                        新运行输出；原封存终测区域保持原状
 ```
 
-## The four assembly tasks
+本轮清单为 125 条训练历史、41,886 历史拍、26,165 有效动作拍；6 条验证历史、1,843 有效动作拍。38 条训练历史从第 0 拍有监督，87 条仅接管后缀有监督；训练有 68 个不同 family。全部真实前缀进入历史，学生和交接拍 mask=0。每个合法动作起点均可训练，步长 1；标签窗口不越过控制段或有效性间断。历史旧布局和历史缺失来源不混入当前池。
 
-| Task | `problem` key |
-|------|----------------|
-| Tight insertion (L-peg, 0.5 mm tolerance) | `tight_insertion` |
-| Beam assembly — step 1 | `beam_assembly_step1` |
-| Beam assembly — step 2 | `beam_assembly_step2` |
-| Screwing (furniture leg) | `screwing` |
+`dual_data.Trajectory` 从 HDF5 读取图像、深度、时间、实测编码器、两次物理子步力及实际执行目标。`q[t]` 是命令前已到达的编码器；`u[t]` 是 `transition/target_after_rad`，已包含原采集链队列/限幅/EMA 的效果。部署用绝对位置接口及原可达域投影，不能再叠加臂增量、EMA 或队列延迟。新接口只执行当前槽，首拍不平均未来槽。
 
-## Local visual–tactile research extension
+力为命令前最近已到达有效子步的局部净力，N，顺序食、中、环、拇、小；关节为臂7、拇5、食4、中4、环4、小5。缺失力清零并标无效，不从未来补齐。学生不读取真值目标位姿、奖励、阶段、seed 或教师内部状态。
 
-The `visuotactile/` extension implements three-view RGB-D policies, causal robot and tactile histories, trajectory recording, and a Transformer residual controller. The frontend remains the existing conditional U-Net; the DINO backbone stays frozen. Current work implements up to three bounded rounds of success-filtered expert takeover aggregation using a shared correction pool and the same data, training and evaluation modules.
-
-The completed one-round DAgger checkpoints supply each initial frontend/backend pair. Each new round freezes a shared data snapshot, fine-tunes the frontend, refreshes its nominal cache, trains its paired backend and evaluates the autonomous student. Core, historical corrections and current corrections receive explicit sampling weights; the original validation and held-out correction development episodes have separate metrics. Update zero is measured and may remain selected. Whole paired models can be retained or rolled back.
-
-Student prefixes retain actual observations and execution history with zero supervision. Only valid, actually executed expert suffixes from successful takeovers enter the correction pool. Command targets and reached configurations remain distinct, and test22 remains unused. Resume uses the original deadline and durable checkpoints; implemented scripts and CPU tests do not establish a new GPU launch or improved assembly performance. Read [the contracts](research_docs/CONTRACTS.md), [perception inputs](research_docs/PERCEPTION.md), and [results](research_docs/STATE_DP_RESULTS.md).
-
-This repository, [mao455/bcrl_visualTactile](https://github.com/mao455/bcrl_visualTactile), is a research fork of the original
-[Play2Perfect](https://github.com/kushal2000/play2perfect) release. The original
-assets, environments, control semantics and RL code remain under the upstream MIT
-license. New visual–tactile research code is kept in `visuotactile/`, with its
-engineering record in `research_docs/`. Diffusion Policy modules copied under
-`visuotactile/models/vendor/` retain their MIT license and source commit in
-`LICENSE` and `PROVENANCE.md`. Checkpoints, trajectories, logs and local runtime
-artifacts are intentionally excluded from the public repository.
-
-## Installation
-
-See [docs/isaacsim_installation.md](docs/isaacsim_installation.md) for the full Isaac Sim /
-Isaac Lab setup (Python 3.11, `.venv_isaacsim`).
-
-## Quick start
-
-### 1. Download checkpoints
+审计命令直接打印结果，不生成实验报告：
 
 ```bash
-# Stage-1 play policy + the 4 finetuned assembly policies
-python download_checkpoints.py
+.venv_isaacsim/bin/python -m tools.tight_data_audit --hash
+.venv_isaacsim/bin/python -m tools.tight_storage verify --hash
+.venv_isaacsim/bin/python -m tools.tight_retained_audit
 ```
 
-### 2. Interactive evaluation (viser)
+最后一项会列出历史清单中原本已缺失的源；本轮 125/6 清单完整。保留的旧清单内容未改写，通过 `dual_data.path` 解析迁移映射；旧实验脚本不保证在已删除的权重与缓存上继续运行。
+
+## implicitrdp_fp
+
+依据 [ImplicitRDP](https://github.com/Chen-Wendi/ImplicitRDP) 提交 `ec03623bd5965435a53f6bcf1a2e857e2dff688a` 的 FP 分支移植，许可与文件哈希在 `visuotactile/implicitrdp_fp/vendor/`。使用公开 Flip 脚本的 ResNet-34/GN，三视角独立、从头训练；7 层、4 头、宽768 Transformer；单向 GRU 15→512→768，保留逐时刻前缀 token。动作自注意力与快力交叉注意力均因果。
+
+RGB `[2,3,3,252,448]` 等比缩至224×126，上下各补49；慢输入为 r−1、r 的 RGB/q29/F15，共298×768 token。H16/K6，每槽44维为 `u[r−1+i]−q[r]` 和 `F[r+i]`。块内共享慢条件与初始噪声，每拍按最新力前缀重新 DDIM5 去噪，执行槽 `1+j`，只加一次刷新锚点 q[r]。r=60 使用59/60帧、槽1；t=65 槽6；t=66刷新。槽0不作为实时预测成绩。
+
+平方余弦100级、v_prediction、clip_sample、input perturbation0.1；AdamW 主1e−4/视觉3e−5、betas(.95,.999)、weight decay1e−6；cosine、warmup2000、EMA power0.75。正式600轮、有效batch64、microbatch2累积，未缩模型。损失是有效槽和通道上的 v 目标 MSE，分母为整个有效 batch 的 mask 总数；动作29与力15分别记账。统计量只来自训练集。
+
+这是 FP 的任务移植，不是最佳 VRR 或原论文插孔实验复现。原10Hz改60Hz，同 token 数的物理跨度缩为六分之一；相机、手、命令语义、缺失/接管掩码、letterbox 均不同。保留公开旋转/色彩增强；旋转 expand 后缩回，避免裁掉侧面。作者实机额外跳两拍未照搬。
 
 ```bash
-# One problem from a single checkpoint
-python evaluation/eval_isaacsim.py \
-  --checkpoint-path pretrained_assembly/tight_insertion/model.pth \
-  --problem tight_insertion \
-  --port 8044
-
-# ...or load all four downloaded policies and switch between them in the GUI
-python evaluation/eval_isaacsim.py --policies-dir pretrained_assembly --port 8044
+# 项目根下准备、正式训练、恢复、离线验证
+.venv_isaacsim/bin/python -m tools.tight_project prepare --method implicitrdp_fp
+.venv_isaacsim/bin/python -m tools.tight_project train --method implicitrdp_fp
+.venv_isaacsim/bin/python -m tools.tight_project train --method implicitrdp_fp --resume outputs/implicitrdp_fp/frontend.pt
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp
+# 已打开开发初态上的有限接线检查，不统计成功率
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp --closed-loop --ticks 8
 ```
 
-Open `http://localhost:8044` in a browser to watch the policy roll out the insertion.
+## visual_history_b
 
-### Offline success-rate evaluation
+保留 DINOv2-S/14、原分辨率三路 RGB-D、U-Net256/512/1024、H12/K3、x0与DDIM16。显式视觉 `[t−12,t−6,t]` 每帧独立四查询读三视角144 token，依次拼成1536维；每个真实拍更新视觉GRU256。本体只用当前q29、qdot29、上拍实际目标29，共87→256；2048→512条件。13拍逐环境缓冲独立重置；缺历史显式无效，不复制当前帧。
 
-Headless, batched eval that scores each problem over many parallel envs (one
-i.i.d. first-episode trial per env) and prints a success-rate table:
+后端另读 `[t−2,t−1,t]` 联合512维视觉，保留178维本体、两次120Hz触觉子步和原反馈记忆。先训练新前端，以匹配 EMA 在K3生成全部历史的名义计划，再从头训练完整反馈主干；没有近孔门或旧局部头依赖。前端阶段训练视觉读出/GRU/本体投影/U-Net，DINO冻结；后端阶段前端冻结，完整反馈主干训练。
+
+B标签始终为实际 `u_expert[t+i]`。设源拍s在合法窗口出现次数为c_s，每槽权重w=mask/c_s。前端单轨迹损失为
+`Σ w [0.5·mean_arm(e²)+0.5·mean_hand(e²)] / Σw`，e是训练集逐维affine归一化后的x0误差；再对有效batch中完整轨迹等权平均。完整访问时每源拍权重总和为1。无FK已达位姿辅助损失。后端沿用全量fresh的可达域span归一化FY：`[(p−y)²+2(x−p)(p−y)]/span²`，p为理想可达区间投影；按臂手等权及有效动作拍归一化。梯度流入完整反馈主干，名义前端和真实历史分离；不是只训练局部MLP。
+
+正式前端60轮、有效batch2完整轨迹、microbatch4起点，AdamW1e−4、betas(.95,.999)、wd1e−6、clip1、EMA0.75。后端60轮、AdamW1e−4/wd1e−4/clip1；每步完整历史重算，无旧权重继承。与旧适配配置不同：从头训练、全合法起点、独立三时刻视觉、87维本体、完整反馈训练，非近孔局部适配。
 
 ```bash
-python evaluation/eval_offline.py --policies-dir pretrained_assembly
+.venv_isaacsim/bin/python -m tools.tight_project prepare --method visual_history_b
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_b
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_b --resume outputs/visual_history_b/frontend.pt
+.venv_isaacsim/bin/python -m tools.tight_project prepare --method visual_history_b --stage backend
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_b --stage backend
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_b --stage backend --resume outputs/visual_history_b/backend.pt
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --stage backend
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --closed-loop --ticks 8
 ```
 
-### 3. Train Stage 1 (play)
+## 有限验收与恢复
+
+正式配置和 `configs/*_smoke.json` 分离；有限测试显式加 `--config configs/<method>_smoke.json --max-updates 1`。恢复必须使用同一配置、源SHA、统计量、模型版本；禁止 strict=False。不存在缓存时从保留的原始数据自动重建，旧形状、时钟、DINO版本或前端权重不匹配会拒绝复用。前端变更后必须重建匹配名义计划并重新训练后端。
+
+可选 `--compile-backend eager|inductor` 使用原位编译，保留 state_dict 名称；同一运行的 prepare/train/resume/evaluate 须一致传入。eager编译图路径有测试，Inductor加速尚未验收。多环境接口按lane维护完整独立状态，目前逐lane调用网络，不宣称批量加速或60Hz墙钟实时。
 
 ```bash
-python isaacsimenvs/train.py \
-  --task Isaacsimenvs-Play-Direct-v0 \
-  --agent rl_games_cfg_entry_point \
-  --headless
+OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m pytest -q tests/test_dual_contracts.py tests/test_geometry_sampling.py tests/test_fresh_geometry_supervision.py tests/test_position_control.py tests/test_trajectory_batch.py tests/test_continuous_vision.py tests/test_offline_planning.py
+.venv_isaacsim/bin/python -m tools.tight_dual_acceptance --config configs/implicitrdp_fp_smoke.json --ticks 72
+.venv_isaacsim/bin/python -m tools.tight_dual_acceptance --config configs/visual_history_b_smoke.json --ticks 96
 ```
 
-### 4. Finetune Stage 2 (precise assembly)
-
-```bash
-python isaacsimenvs/train.py \
-  --task Isaacsimenvs-PreciseAssembly-Direct-v0 \
-  --agent rl_games_cfg_entry_point \
-  --checkpoint pretrained_policy/model.pth \
-  env.precise_assembly.problem=tight_insertion \
-  --headless
-```
-
-## Deployment
-
-See [docs/deployment.md](docs/deployment.md) for the minimal sim-to-real reference.
-
-## Formatting
-
-```bash
-./format.sh   # ruff over the Python packages + xmllint over URDFs
-```
-
-## Acknowledgements
-
-This codebase builds on excellent prior work:
-
-- [**rl_games**](https://github.com/Denys88/rl_games) — the high-throughput RL library our
-  training loop is built on (vendored here).
-- [**SAPG**](https://sapg-rl.github.io/) — Split and Aggregate Policy Gradients, the
-  large-scale PPO variant we use for training.
-- [**SimToolReal**](https://github.com/tylerlum/simtoolreal) — our prior work on
-  object-centric tool manipulation, which the Stage-1 "play" pretraining is based on.
-
-## Citation
-
-```bibtex
-@misc{lum2026play2perfectmattersdexterousplay,
-      title={Play2Perfect: What Matters in Dexterous Play Pretraining for Precise Assembly?},
-      author={Tyler Ga Wei Lum and Kushal Kedia and C. Karen Liu and Jeannette Bohg},
-      year={2026},
-      eprint={2606.26428},
-      archivePrefix={arXiv},
-      primaryClass={cs.RO},
-      url={https://arxiv.org/abs/2606.26428},
-}
-```
-
-## Contact
-
-- Kushal Kedia — kk837@cornell.edu
-- Tyler Lum — tylerlum@stanford.edu
+重放命令需要先生成对应烟测前端，B还需对应后端。验收权重已清理，正式运行不会继承烟测。短训、离线误差和有限接线检查均不是自主成功率或正式研究结果。

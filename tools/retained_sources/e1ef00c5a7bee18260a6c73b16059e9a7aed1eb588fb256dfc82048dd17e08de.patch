@@ -1,0 +1,52 @@
+--- a/outputs/diagnostics/tight_paired_dagger_20261122_01/run_parent_queue_recovery01.py
++++ b/outputs/diagnostics/tight_paired_dagger_20261122_01/run_parent_queue_recovery01.py
+@@ -1,7 +1,7 @@
+ import os,signal,sys,time,traceback
+ from tools.tight_paired_dagger import ROOT,CONFIG,read,sources
+ from visuotactile.training_resources import atomic_json
+-from driver_support import external_test_pids,run_owned
++from driver_support_v4 import external_test_scan,run_owned
+ 
+ def interrupted(signum,frame):raise KeyboardInterrupt('Owned parent queue interrupted '+str(signum))
+ for sig in (signal.SIGTERM,signal.SIGHUP):signal.signal(sig,interrupted)
+@@ -10,16 +10,16 @@
+ try:
+  while time.time()<end:
+   if (ROOT/'STOP_PARENT_QUEUE').exists():raise InterruptedError('Owned queue stop')
+-  external=external_test_pids()
++  external=external_test_scan()
+   parent=ROOT/'common180_parents';cache=ROOT/'owners/shared_demo_cache'
+   ready=(ROOT/'source_ready.json').exists() and read(ROOT/'source_ready.json').get('passed')
+   ready=ready and read(parent/'preflight.json').get('passed') and read(parent/'complete_exposure_preflight.json').get('passed')
+   ready=ready and (cache/'project_complete.json').exists() and not (cache/'project_failure.json').exists() and read(cache/'project_exit.json').get('children_reaped')
+   ready=ready and all(read(ROOT/'shared_demo_preparation'/r/'cache_index.json')['complete'] for r in 'AB')
+-  ready=ready and read(ROOT/'experts_shared/result.json')['software_complete'] and not external
+-  watcher=ROOT.parents[2]/'diagnostics/tight_paired_dagger_20261122_01/resource_watch_v3_status.json'
++  ready=ready and read(ROOT/'experts_shared/result.json')['software_complete'] and not external['processes'] and not external['errors']
++  watcher=ROOT.parents[2]/'diagnostics/tight_paired_dagger_20261122_01/resource_watch_v4_status.json'
+   ready=ready and watcher.exists() and time.time()-read(watcher)['utc']<8
+-  atomic_json(status,dict(pid=os.getpid(),utc=time.time(),external_test_pids=external,ready=bool(ready),policy='Wait external test naturally; one own GPU stage; no external signals'))
++  atomic_json(status,dict(pid=os.getpid(),utc=time.time(),external_test_scan=external,ready=bool(ready),policy='Wait external test naturally; one own GPU stage; no external signals'))
+   idle=idle+1 if ready else 0
+   if idle>=2:break
+   time.sleep(30)
+--- a/outputs/diagnostics/tight_paired_dagger_20261122_01/run_cycle_recovery01.py
++++ b/outputs/diagnostics/tight_paired_dagger_20261122_01/run_cycle_recovery01.py
+@@ -3,7 +3,7 @@
+ from pathlib import Path
+ from tools.tight_paired_dagger import ROOT,CONFIG,AUDIT,read,sources
+ from visuotactile.training_resources import atomic_json
+-from driver_support import run_owned,wait_external
++from driver_support_v4 import run_owned,wait_external
+ def interrupted(signum,frame):raise KeyboardInterrupt('Owned cycle interrupted '+str(signum))
+ for sig in (signal.SIGTERM,signal.SIGHUP):signal.signal(sig,interrupted)
+ status=ROOT/'cycle_status.json';deadline=read(ROOT/'session.json')['deadline']
+@@ -13,7 +13,7 @@
+ def run(name,args):
+     assert time.time()<deadline
+     if name in ('collect_96','cache_own_observations','train_four_components','evaluate_development','evaluate_test'):
+-        wait_external(deadline,ROOT/'STOP_CYCLE',lambda pids:note('waiting_external_before_'+name,external_test_pids=pids))
++        wait_external(deadline,ROOT/'STOP_CYCLE',lambda state:note('waiting_external_before_'+name,external_test_scan=state))
+     note(name,command=args)
+     with (logroot/(name+'.log')).open('x') as stream:
+         rc=run_owned([sys.executable,*args],stream,deadline,ROOT/'STOP_CYCLE')

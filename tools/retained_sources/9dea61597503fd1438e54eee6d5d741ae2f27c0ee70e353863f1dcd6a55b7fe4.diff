@@ -1,0 +1,64 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 70f2004c..be216f6d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,13 @@
++## 2026-12-02 传感状态接冻结专家已闭合
++
++root `outputs/visuotactile/run/sensor_expert_20261202_01`，接续226b0f12。三路真实RGB-D＋CAD表面配准＋编码器FK，重建140维actor、独立估计阶段，冻结本地Play2Perfect专家SHA7e61015dad660430ab07bab4f715c90c6f76b84cc358da6be81319a6aee09990，SAPG50、60Hz控制/120Hz物理、既有臂0.5/手1/2rad/s执行器。真值只评分/诊断，无真值预热或接管，无动作/估计网络训练，触觉不入控制。
++
++2原生正控成功；新开发291202100–107估计8/8。冻结新291202200–215原生/估计均16/16，共42合法完整回合，无技术未知/碰撞拒绝/重试。16配对全部可观测初态与首目标逐值相同，实际100mm位移核验通过。两臂输入噪声链不同：原生保留状态噪声/延迟，估计不重复加入；物理和动作路径相同。窄分布＋固定CAD/夹具方向/相机标定下传感可用，不外推真实硬件/广分布，不归因历史编码器；保守配对95界±23.96pp，不证明等效。
++
++24估计回合8167拍独立阶段重放通过；23例实际actor逐值一致，首pilot实际actor日志位置未修正且缺goal/time字段，不能伪称完整。正式5755拍位置中位0.502/P95 19.701mm，近60mm阶段P95 0.697mm；96拒绝更新、最长保持7拍、2拍阶段差。开发101局部配准20mm漂移，同已有传感帧重初始化降至0.69/0.43mm，仅离线诊断。稳态估计中位21.50ms，未达60Hz墙钟实时。
++
++5owner/worker/monitor均回收，科学跨度24.30分钟、owner合计20.94分钟非GPU小时。报告 `research_docs/SENSOR_EXPERT_BRIDGE_20261202.md`，轻量证据同名evidence，原始numeric/稀疏RGB-D/视频与冻结源码在本机。0删除、0权重覆盖、0历史封存读取、0外部推送、第二仓0访问。已消耗本轮不重启；下一项仅建议局部失效重初始化和真实延迟/吞吐验证，不自动加实验。
++
+ ## 2026-12-01 逐拍V近孔回退诊断已闭合，保留执行器
+ 
+ root `outputs/visuotactile/run/vitacformer_retreat_20261201_01`，接续12426ab3；固定seed1 V SHA30d884af770c65d13c730994545c4d8d14cbcd1f5912b3498b23bd3294b0bd23，模型更新0、执行候选0。28851000/006被元数据审计证实曾作历史终测，排除；固定6训练family28817000/004/008/016/001/002全部合法601tick，0/6严格成功，持稳60mm6/6、15mm0/6，最近后5/6退出60mm。槽0/绝对锚点/原生投影/请求与两子步目标逐值核验；近60mm重叠两块臂修正余弦<0为0/783，未支持平均变体。000第一次退出60mm时V与掌仍朝孔，掌内旋转先使关键点距离回升；004与000后期同时存在持续离孔命令及掌内运动，不能归为单一接口错误。
+diff --git a/tools/tight_project.py b/tools/tight_project.py
+index b3b3a22f..81deee73 100644
+--- a/tools/tight_project.py
++++ b/tools/tight_project.py
+@@ -16,6 +16,7 @@ import time
+ 
+ PROJECT = Path(__file__).resolve().parents[1]
+ ENTRIES = {
++    "sensor_expert": ("evaluate", "tools.tight_sensor_expert", []),
+     'vitac_prepare': ('prepare', 'tools.vitacformer', ['prepare']),
+     'vitac_check': ('prepare', 'tools.vitacformer', ['check']),
+     'vitac_profile': ('prepare', 'tools.vitacformer', ['profile']),
+diff --git a/visuotactile/state_benchmark.py b/visuotactile/state_benchmark.py
+index 81039f84..68d3341e 100644
+--- a/visuotactile/state_benchmark.py
++++ b/visuotactile/state_benchmark.py
+@@ -645,7 +645,7 @@ def prepare(env, isolated, spec, source, output):
+ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, replay=None, video=False,position=False,
+           inference=None, takeover_steps=None, expert_speed=None, capture_dataset=False, video_title=None,replay_horizon=None,
+           capture_compression='lzf', expert_checkpoint=None, dagger=None, numeric_buffer_steps=32, expert_shadow=True,
+-          scheduler_index_mode='legacy', first_plan_forensics=False):
++          scheduler_index_mode='legacy', first_plan_forensics=False, actor_observation_provider=None):
+     if type(first_plan_forensics) is not bool:
+         raise ValueError('First-plan forensics must be explicitly enabled or disabled')
+     if first_plan_forensics and (saved is None or replay is not None
+@@ -676,6 +676,7 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
+             return result
+         metadata = env.research_metadata(); metadata['config'] = env.cfg.to_dict()
+         metadata['inference_scheduler_index_mode']=scheduler_index_mode
++        metadata['actor_observation_source']=('native_state' if actor_observation_provider is None else 'explicit_sensor_provider')
+         if saved is not None and saved.get('configuration',{}).get('execution_adapter') is not None:
+             from .position_control import validate_execution_environment
+             metadata['execution_adapter']=saved['configuration']['execution_adapter']
+@@ -767,7 +768,11 @@ def trial(env, lease, output, spec, source, player, checkpoint, *, saved=None, r
+             if movie:
+                 movie.append(packet, tick)
+             with lease.block():
+-                actor = torch.cat((teacher['policy'].to(player.intr_reward_coef_embd.device),
++                policy_obs = (teacher['policy'] if actor_observation_provider is None
++                              else actor_observation_provider(packet))
++                if policy_obs.shape != (env.num_envs, 140) or not torch.isfinite(policy_obs).all():
++                    raise ValueError('Invalid explicit actor observation')
++                actor = torch.cat((policy_obs.to(player.intr_reward_coef_embd.device),
+                                    player.intr_reward_coef_embd), -1)
+                 # Expert shadow follows the actual observed student trajectory;
+                 # it never executes and its RNG is outside the environment stream.

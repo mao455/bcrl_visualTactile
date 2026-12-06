@@ -8,11 +8,12 @@ STAGES = ('grasp_without_contact', 'contact_not_held', 'held_far', 'held_rotatin
     'held_near_goal60', 'after_first_native_subgoal', 'contact_lost')
 
 
-def profile(max_samples=None):
+def profile(max_samples=None,*,commit=12):
     if max_samples is not None and (type(max_samples) is not int or max_samples < 1):
         raise ValueError('Geometry cap must be None or a positive integer')
-    return dict(version=VERSION, fraction=.5, max_samples=max_samples, commit=12,
-        population='unique legal identity/tick in this visit selected anchors commit12',
+    if type(commit) is not int or not 1<=commit<=24:raise ValueError('Positive explicit commit <=24 required')
+    return dict(version=VERSION, fraction=.5, max_samples=max_samples, commit=commit,
+        population=f'unique legal identity/tick in this visit selected anchors commit{commit}',
         allocation='proportional stage population with one per nonempty stage when feasible',
         rounding='ceil population/2; stage floor then largest remaining proportional deficit',
         reduction='mean selected unique configurations; no additional stage weights',
@@ -22,7 +23,7 @@ def profile(max_samples=None):
 
 def validate_profile(value):
     if value is None: return None
-    if not isinstance(value, dict) or value != profile(value.get('max_samples')):
+    if not isinstance(value, dict) or value != profile(value.get('max_samples'),commit=value.get('commit',12)):
         raise ValueError('Exact legal_tick_half_phase_v1 profile required')
     return dict(value)
 
@@ -109,7 +110,7 @@ def select(objective, selected, lengths, *, configuration, generator):
         legal = record.get('supervision_mask', torch.ones(n,dtype=torch.bool)).detach().cpu().bool()
         episode_population[identity] = int(legal.sum())
         for local,(row,tick) in enumerate(rows):
-            for offset in range(min(12,n-tick)):
+            for offset in range(min(configuration['commit'],n-tick)):
                 if not bool(valid[local,offset]): continue
                 raw_slots += 1; real_tick = tick+offset
                 candidates.setdefault((identity,real_tick), dict(identity=identity,tick=real_tick,
@@ -142,7 +143,7 @@ def select(objective, selected, lengths, *, configuration, generator):
 def validate_mask(objective, selected, mask):
     """Explicit locations obey the same real-tick legality/uniqueness rule."""
     from .anchor_sampling import labels
-    if mask.dtype != torch.bool or mask.shape != (len(selected),24) or mask[:,12:].any():
+    if mask.dtype != torch.bool or mask.shape != (len(selected),24) or mask[:,getattr(objective,'commit',12):].any():
         raise ValueError('Geometry mask must select committed H24 row/offset locations')
     seen = set(); masks = {}; rows = []
     for row,offset in mask.nonzero().tolist():

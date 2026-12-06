@@ -1,0 +1,216 @@
+--- a/tools/tight_fresh_train.py
++++ b/tools/tight_fresh_train.py
+@@ -30,6 +30,8 @@
+     if continuation.exists():
+         from visuotactile.target_windows import with_target_window
+         records=with_target_window(records,read(continuation).get('target_window_contract'))
++    from visuotactile.frontend_sensor import load as load_front_sensor,attach as attach_front_sensor
++    attach_front_sensor(records,data,load_front_sensor(root))
+     return data_root,data,records,torch.load(data_root/'statistics.pt',weights_only=False,map_location='cpu')
+ 
+ 
+@@ -346,6 +348,9 @@
+     if batch_profile:
+         from visuotactile.trajectory_training import reject_incompatible
+         reject_incompatible(root,role,pairing=pairing,io_config=io_config,auxiliary=auxiliary)
++    from visuotactile.frontend_sensor import load as load_front_sensor,install as install_front_sensor
++    front_sensor=load_front_sensor(root)
++    if front_sensor is not None and auxiliary is not None:raise ValueError('Separate geometry-input and auxiliary-loss experiments')
+     pose_contexts=pose_reports=None;pose_exposure=empty_exposure() if auxiliary else None
+     with lease.block():
+         dr,data,records,stats=inputs(root,role)
+@@ -367,6 +372,8 @@
+             if sha256(path)!=continuation['sha256'] or sha256(dr/'statistics.pt')!=continuation['statistics_sha256']:
+                 raise ValueError('Frozen frontend continuation or affine changed')
+             source=torch.load(path,map_location='cpu',weights_only=False)
++            if source.get('configuration',{}).get('frontend_sensor_geometry') is not None:
++                raise ValueError('This experiment initializes a new geometry branch from the registered nongeometry parent')
+             if transdex is not None:
+                 from visuotactile.transdex_models import copy_compatible
+                 expected = dict(model.contract)
+@@ -386,6 +393,11 @@
+             pose_contexts,pose_reports=prepare_pose_contexts(data,records)
+             atomic_json(out/'visual_auxiliary_labels.json',dict(spec=auxiliary,episodes=pose_reports,
+                 scope='Current loss-only pose targets; original legal action masks are unchanged'))
++        if front_sensor is not None:
++            install_front_sensor(model,front_sensor)
++            atomic_json(out/'frontend_sensor_initialization.json',dict(profile=front_sensor,
++                zero_initial_delta=bool(model.frontend_geometry.net[-1].weight.count_nonzero()==0 and model.frontend_geometry.net[-1].bias.count_nonzero()==0),
++                original_parameters_loaded_before_install=True,teacher_used=False))
+         averaged=copy.deepcopy(model).eval().requires_grad_(False);ema=EMAModel(averaged,power=.75)
+         learning_rate=continuation['learning_rate'] if continuation else 1e-4
+         opt=torch.optim.AdamW(optimizer_groups(model) if auxiliary else model.parameters(),
+@@ -416,6 +428,7 @@
+     if visit_profile:
+         config.update(training_sampling=visit_profile,training_sampling_sha256=sha256(root/'training_sampling.json'),
+             exposure='Full real history once per visit; random legal starts with original anchor-count budget; actual visits, optimizer/EMA updates and distinct times recorded separately.')
++    if front_sensor is not None:config['frontend_sensor_geometry']=front_sensor
+     if recurrent_execution is not None:config['recurrent_execution']=recurrent_execution
+     if transdex is not None:
+         config.update(perception_encoder=transdex, dino_used_by_C=False,
+--- a/visuotactile/models/native_dp.py
++++ b/visuotactile/models/native_dp.py
+@@ -276,7 +276,10 @@
+             touch = record['tactile'][tick].to(device) if model.modality == 'G10' else None
+             memory = model.observe(robot, stamp, tick, frame, memory, tactile=touch)
+             if tick >= start and tick % 12 == 0:
+-                conditions.append(model.condition(memory, stamp))
++                from ..frontend_sensor import fuse
++                geometry=record.get('sensor_geometry')
++                conditions.append(fuse(model,model.condition(memory, stamp),
++                    None if geometry is None else geometry[tick:tick+1]))
+                 anchors.append(tick)
+     return torch.cat(conditions), torch.tensor(anchors), memory
+ 
+@@ -310,6 +313,11 @@
+         # Strict state loading below requires all trained head weights. This
+         # initializer is isolated from policy RNG and never used for execution.
+         model.visual_pose_head=VisualPoseHead(seed=0).to(device)
++    sensor=payload.get('configuration',{}).get('frontend_sensor_geometry')
++    if sensor is not None:
++        if payload.get('updates',0)<1:raise ValueError('Geometry-conditioned frontend requires actual training')
++        from ..frontend_sensor import install
++        install(model,sensor)
+     model.load_state_dict(payload['ema'] if ema else payload['model'])
+     return model.eval()
+ 
+--- a/visuotactile/continuous_vision.py
++++ b/visuotactile/continuous_vision.py
+@@ -110,6 +110,9 @@
+     rows=torch.where(rvalid[...,None],rows,0.).flatten(1)
+     readout=causal_visual_readouts(model.vision,tokens,time,ct,cv,anchors)
+     condition=model.condition_projection(torch.cat((model.robot_encoder(rows),readout,native[anchors],visual[anchors]),-1))
++    if hasattr(model,'frontend_geometry'):
++        from .frontend_sensor import fuse
++        condition=fuse(model,condition,record['sensor_geometry'].to(device)[anchors])
+     if return_visual:
+         ticks=torch.arange(start,stop,device=device)
+         visual_readout=causal_visual_readouts(model.vision,tokens,time,ct,cv,ticks,batch_size=32)
+--- a/visuotactile/trajectory_batch.py
++++ b/visuotactile/trajectory_batch.py
+@@ -94,6 +94,9 @@
+             part['ct'], part['cv'], anchors)
+         condition = model.condition_projection(torch.cat((model.robot_encoder(rows),
+             readout, torch.cat(part['native'])[anchors], torch.cat(part['visual'])[anchors]), -1))
++        if hasattr(model,'frontend_geometry'):
++            from .frontend_sensor import fuse
++            condition=fuse(model,condition,records[lane]['sensor_geometry'].to(device)[anchors])
+         results.append((condition, anchors))
+     return results
+ 
+--- a/visuotactile/native_data.py
++++ b/visuotactile/native_data.py
+@@ -394,14 +394,17 @@
+             memory=base.observe(inputs['robot'][tick].to(device),stamp,tick,episode.frame(tick,device) if tick%base.contract.get('visual_stride',12)==0 else None,
+                 memory,tactile=inputs['tactile'][tick].to(device) if base.modality=='G10' else None)
+             if tick%stride==0:
++                from .frontend_sensor import fuse
++                geometry=record.get('sensor_geometry')
++                condition=fuse(base,base.condition(memory,stamp),None if geometry is None else geometry[tick:tick+1])
+                 if conditions is not None:
+                     # Condition is a new tensor; no learned hidden state is
+                     # reused across episodes/checkpoints. Recorded robot
+                     # histories never receive these future nominal plans.
+-                    conditions.append(base.condition(memory,stamp))
++                    conditions.append(condition)
+                 else:
+                     sampling={} if scheduler_index_mode=='legacy' else dict(scheduler_index_mode=scheduler_index_mode)
+-                    plan=base.predict(base.condition(memory,stamp),generator,**sampling)
++                    plan=base.predict(condition,generator,**sampling)
+                     plan=bounded_targets(plan[0],inputs['joint_limits'].to(device))[None]
+                     if transfer_mode=='episode':plans.append(plan[0])
+             if tick%base.contract.get('visual_stride',12)==0:
+--- a/tools/tight_finish.py
++++ b/tools/tight_finish.py
+@@ -1658,6 +1658,9 @@
+                 if model is None:
+                     saved=torch.load(base['checkpoint'],map_location='cpu',weights_only=False)
+                     with lease.block():model=load_policy(saved,'cuda:0').requires_grad_(False).eval()
++                    if hasattr(model,'frontend_geometry'):
++                        from visuotactile.frontend_sensor import attach
++                        attach(records,data,model.frontend_geometry_profile)
+                     del saved
+                 visual_path=root/'state_data/perception'/(identity+'.pt')
+                 require(sha(visual_path)==visual_index['entries'][identity]['sha256'],'Frozen DINO cache differs')
+--- a/visuotactile/native_controller.py
++++ b/visuotactile/native_controller.py
+@@ -67,6 +67,9 @@
+         self.planning_stride = validate_planning_stride(planning_stride, self.model.contract)
+         self.plan_count = 0
+         self.device, self.dino = torch.device(device), dino
++        if hasattr(self.model,'frontend_geometry'):
++            from .sensor_feedback import OnlineGeometry
++            self.frontend_sensor=OnlineGeometry(self.model.frontend_geometry_profile['sensor'],metadata)
+         self.first_plan_recorder = first_plan_recorder
+         if first_plan_recorder is not None and (self.model.group!='I-HistoryDP'
+                 or self.model.modality!='G00' or self.model.contract.get('visual_stride')!=1):
+@@ -147,8 +150,14 @@
+         history_measured = self.timings.begin('learned_visual_and_history',step)
+         self.memory = self.model.observe(robot.to(self.device), stamp.to(self.device), step, frame, self.memory,tactile=touch)
+         self.timings.finish(history_measured)
++        estimated=None
++        if hasattr(self,'frontend_sensor'):
++            sensor_timer=self.timings.begin('frontend_sensor_geometry',step)
++            estimated=torch.from_numpy(self.frontend_sensor.packet(packet))[None]
++            self.timings.finish(sensor_timer)
+         if step % self.planning_stride == 0:
+-            self.last_condition = self.model.condition(self.memory, stamp.to(self.device))
++            from .frontend_sensor import fuse
++            self.last_condition = fuse(self.model,self.model.condition(self.memory, stamp.to(self.device)),estimated)
+         if step==0 and self.first_plan_recorder is not None:
+             self.first_plan_recorder.before_sampling(episode,step,dict(
+                 rgb_input=rgb,depth_input=packet['image'][0,:,3:],depth_valid_input=packet['depth_valid'][0],
+@@ -195,8 +204,13 @@
+ 
+     def inference_metrics(self):
+         from .inference_planning import planning_profile
+-        return dict(self.timings.report(), inference_planning=planning_profile(self.model.contract,self.planning_stride),
++        result=dict(self.timings.report(), inference_planning=planning_profile(self.model.contract,self.planning_stride),
+                     observed_counts=dict(control_ticks=self.next_step,plans=self.plan_count))
++        if hasattr(self,'frontend_sensor'):
++            result['frontend_sensor_geometry']=dict(profile=self.model.frontend_geometry_profile,
++                calibration=self.frontend_sensor.calibration,rows=self.frontend_sensor.records,
++                scope='Actual current RGB-D/FK estimates entering the learned diffusion condition; no truth or expert input')
++        return result
+ 
+     def observe_execution(self, transition):
+         if self.position_mode:
+--- a/visuotactile/batched_controller.py
++++ b/visuotactile/batched_controller.py
+@@ -71,6 +71,9 @@
+         for lane, controller in enumerate(self.lanes):
+             controller.base.limits = torch.tensor(metadata['joint_limits_rad'][lane])
+             controller.base.dino = CurrentFrame()
++            if hasattr(controller.model,'frontend_geometry'):
++                from .sensor_feedback import OnlineGeometry
++                controller.base.frontend_sensor=OnlineGeometry(controller.model.frontend_geometry_profile['sensor'],metadata,lane)
+             if saved['configuration'].get('sensor_geometry') is not None:
+                 from .sensor_feedback import OnlineGeometry
+                 controller.sensor_geometry=OnlineGeometry(saved['configuration']['sensor_geometry'],metadata,lane)
+--- a/visuotactile/gpu_batch_controller.py
++++ b/visuotactile/gpu_batch_controller.py
+@@ -196,6 +196,14 @@
+             frame_valid.append(torch.stack([torch.zeros_like(p['camera_valid'][i])]*pad+[f[2] for f in m.frames]))
+         visual = read_batch(model.vision,torch.stack(frame_tokens),torch.stack(frame_ages),torch.stack(frame_valid))
+         for c,t in zip(controllers,measured):c.timings.finish(t)
++        estimated_front=None
++        if hasattr(model,'frontend_geometry'):
++            observed=[]
++            for lane,b,tick in zip(ids,bases,clocks):
++                measured_front=b.timings.begin('frontend_sensor_geometry',tick)
++                observed.append(torch.from_numpy(b.frontend_sensor.packet(packet,lane)))
++                b.timings.finish(measured_front)
++            estimated_front=torch.stack(observed).to(device)
+         replanners=[i for i,tick in enumerate(clocks) if tick%self.planning_stride==0]
+         if replanners:
+             planning_timers=[controllers[i].timings.begin('ddim_plan',clocks[i]) for i in replanners]
+@@ -206,6 +214,9 @@
+                 rows.append(torch.stack([torch.zeros(180,device=device)]*(13-len(history))+history).flatten())
+             condition=model.condition_projection(torch.cat((model.robot_encoder(torch.stack(rows)),
+                 visual[replanners],native_state[replanners],visual_state[replanners]),-1))
++            if estimated_front is not None:
++                from .frontend_sensor import fuse
++                condition=fuse(model,condition,estimated_front[replanners])
+             prediction=model.predict(condition,[bases[i].generator for i in replanners],scheduler_index_mode='host')
+             for j,i in enumerate(replanners):
+                 bases[i].last_condition=condition[j:j+1]; bases[i].plan=prediction[j:j+1]

@@ -1,0 +1,412 @@
+"""Synthetic CPU-only boundary tests; no scientific module or GPU launches."""
+from contextlib import contextmanager
+import importlib.util
+import json
+from pathlib import Path
+import random
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+SOURCE = Path(__file__).with_name('scoped_resource_wait08.py')
+spec = importlib.util.spec_from_file_location('scoped_resource_wait08_tested', SOURCE)
+waiter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(waiter)
+
+
+class Clock:
+    def __init__(self):
+        self.value = 100.
+        self.sleeps = []
+        self.on_sleep = None
+
+    def now(self):
+        return self.value
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.value += seconds
+        if self.on_sleep:
+            self.on_sleep()
+
+
+class FakePolicy:
+    def __init__(self, root):
+        self.deadline = 110.
+        self.worker_root = root
+        self.lease_roots = {root}
+        self.used_lease_roots = set()
+        self.stop = False
+        self.invalid = False
+        self.pause = False
+
+    def check_controls(self, lease, deadline, now):
+        if now >= deadline:
+            raise TimeoutError('fixed deadline')
+        if self.stop:
+            raise InterruptedError('STOP')
+
+    def validate(self, lease, now, cuda):
+        if self.invalid:
+            raise ValueError('invalid telemetry')
+
+    def paused(self, lease):
+        return self.pause
+
+
+@pytest.fixture
+def fake(tmp_path):
+    clock = Clock()
+    lease = SimpleNamespace(root=tmp_path, deadline=110., wait_s=0., check=lambda deadline=None: None)
+    policy = FakePolicy(tmp_path)
+    events = []
+    return SimpleNamespace(clock=clock, lease=lease, policy=policy, events=events,
+        kw=dict(now=clock.now, monotonic=clock.now, sleep=clock.sleep))
+
+
+def invoke(fake, original, **kw):
+    return waiter.wait_before_entry(original, fake.lease, fake.policy,
+                                   fake.events.append, **fake.kw, **kw)
+
+
+@pytest.mark.parametrize('message', sorted(waiter.RETRY_MESSAGES))
+@pytest.mark.parametrize('failures', [1, 3])
+def test_only_enter_reserve_is_retried_body_and_exit_once(fake, message, failures):
+    counts = dict(enter=0, body=0, exit=0)
+    @contextmanager
+    def original(lease, **kw):
+        counts['enter'] += 1
+        if counts['enter'] <= failures:
+            raise RuntimeError(message)
+        try:
+            yield 'entered'
+        finally:
+            counts['exit'] += 1
+    with invoke(fake, original) as result:
+        assert result == 'entered'
+        counts['body'] += 1
+    assert counts == dict(enter=failures+1, body=1, exit=1)
+    assert fake.lease.wait_s == failures*.25
+    assert fake.events[-1]['event'] == 'preentry_resumed'
+
+
+@pytest.mark.parametrize('message', sorted(waiter.RETRY_MESSAGES))
+def test_identical_body_errors_never_retry(fake, message):
+    counts = dict(enter=0, exit=0)
+    error = RuntimeError(message)
+    @contextmanager
+    def original(lease, **kw):
+        counts['enter'] += 1
+        try:
+            yield
+        finally:
+            counts['exit'] += 1
+    with pytest.raises(RuntimeError) as caught:
+        with invoke(fake, original):
+            raise error
+    assert caught.value is error
+    assert counts == dict(enter=1, exit=1)
+    assert fake.clock.sleeps == []
+
+
+def test_exit_error_not_retried(fake):
+    count = []
+    @contextmanager
+    def original(lease, **kw):
+        count.append('enter')
+        yield
+        count.append('exit')
+        raise RuntimeError('RAM reserve')
+    with pytest.raises(RuntimeError, match='RAM reserve'):
+        with invoke(fake, original):
+            count.append('body')
+    assert count == ['enter', 'body', 'exit'] and not fake.clock.sleeps
+
+
+class ReserveSubclass(RuntimeError):
+    pass
+
+
+@pytest.mark.parametrize('error', [
+    ReserveSubclass('RAM reserve'), RuntimeError('RAM reserve extra'),
+    RuntimeError('CUDA out of memory'), ValueError('Unknown CUDA allocator policy'),
+    RuntimeError('Stale resource telemetry'), FileNotFoundError('monitor missing'),
+    OSError('permission'), KeyError('ram_available_bytes')])
+def test_unknown_or_invalid_enter_errors_hard_fail(fake, error):
+    @contextmanager
+    def original(lease, **kw):
+        raise error
+        yield
+    with pytest.raises(type(error)) as caught:
+        with invoke(fake, original):
+            pytest.fail('body entered')
+    assert caught.value is error and not fake.clock.sleeps
+
+
+@pytest.mark.parametrize('event', ['stop_before', 'stop_during', 'deadline_before', 'deadline_during', 'bad_before', 'bad_during'])
+def test_controls_and_telemetry_hard_fail_without_body(fake, event):
+    enters = []
+    @contextmanager
+    def original(lease, **kw):
+        enters.append(1)
+        raise RuntimeError('RAM reserve')
+        yield
+    expected = InterruptedError if event.startswith('stop') else TimeoutError if event.startswith('deadline') else ValueError
+    def trigger():
+        if event.startswith('stop'):
+            fake.policy.stop = True
+        elif event.startswith('deadline'):
+            fake.clock.value = fake.policy.deadline
+        else:
+            fake.policy.invalid = True
+    if event.endswith('before'):
+        trigger()
+    else:
+        fake.clock.on_sleep = trigger
+    with pytest.raises(expected):
+        with invoke(fake, original):
+            pytest.fail('body entered')
+    assert len(enters) == (0 if event.endswith('before') else 1)
+
+
+def test_pause_poll_rechecks_invalid_telemetry_and_does_not_enter(fake):
+    fake.policy.pause = True
+    fake.clock.on_sleep = lambda: setattr(fake.policy, 'invalid', True)
+    @contextmanager
+    def original(lease, **kw):
+        pytest.fail('pause entered original')
+        yield
+    with pytest.raises(ValueError, match='invalid telemetry'):
+        with invoke(fake, original):
+            pytest.fail('body entered')
+
+
+@pytest.mark.parametrize('trigger', ['invalid', 'stop', 'deadline'])
+def test_native_enter_internal_pause_checks_hard_fail_and_restore(fake, trigger):
+    original_check = fake.lease.check
+    @contextmanager
+    def original(lease, **kw):
+        lease.check(kw['deadline'])
+        if trigger == 'invalid':
+            fake.policy.invalid = True
+        elif trigger == 'stop':
+            fake.policy.stop = True
+        else:
+            fake.clock.value = fake.policy.deadline
+        # Simulate FullLease's native cooperative-pause loop inside __enter__.
+        lease.check(kw['deadline'])
+        yield
+    expected = ValueError if trigger == 'invalid' else InterruptedError if trigger == 'stop' else TimeoutError
+    with pytest.raises(expected):
+        with invoke(fake, original):
+            pytest.fail('scientific body entered')
+    assert fake.lease.check is original_check
+
+
+def test_native_check_scope_restored_before_body_and_exit(fake):
+    original_check = fake.lease.check
+    @contextmanager
+    def original(lease, **kw):
+        assert lease.check is not original_check
+        yield
+        assert lease.check is original_check
+    with invoke(fake, original):
+        assert fake.lease.check is original_check
+
+
+@pytest.mark.parametrize('deadline', [111., float('nan'), float('inf'), True, 0.])
+def test_invalid_or_expanded_deadline_rejected(fake, deadline):
+    with pytest.raises(ValueError, match='deadline'):
+        with invoke(fake, lambda *a, **k: None, deadline=deadline):
+            pytest.fail('body entered')
+
+
+def test_stricter_deadline_used_and_body_rng_science_unchanged(fake):
+    rng = random.Random(7091)
+    reference = random.Random(7091)
+    calls = []
+    @contextmanager
+    def original(lease, **kw):
+        calls.append(kw['deadline'])
+        if len(calls) < 4:
+            raise RuntimeError('Configured disk reserve reached')
+        yield
+    science = dict(update=0, ema=0, exposure=0, history=[], sampling_cursor=0)
+    with invoke(fake, original, deadline=109.):
+        science.update(update=1, ema=1, exposure=1, history=[rng.random()], sampling_cursor=1)
+    assert calls == [109.]*4
+    assert science == dict(update=1, ema=1, exposure=1, history=[reference.random()], sampling_cursor=1)
+
+
+def test_original_exit_receives_exact_body_exception(fake):
+    received = []
+    class Manager:
+        def __enter__(self):
+            return 42
+        def __exit__(self, kind, value, traceback):
+            received.append((kind, value, traceback))
+            return False
+    error = ArithmeticError('scientific failure')
+    with pytest.raises(ArithmeticError) as caught:
+        with invoke(fake, lambda *a, **k: Manager()) as value:
+            assert value == 42
+            raise error
+    assert caught.value is error
+    assert len(received) == 1 and received[0][0] is ArithmeticError
+    assert received[0][1] is error and received[0][2] is not None
+
+
+def test_scoped_exact_class_root_worker_and_restore(fake, monkeypatch):
+    calls = []
+    class Lease:
+        @contextmanager
+        def block(self, **kw):
+            calls.append(Path(self.root).name)
+            yield
+    class OtherLease(Lease):
+        pass
+    original = Lease.block
+    monkeypatch.setattr(sys, 'argv', ['module', 'mode', '--root', str(fake.policy.worker_root)])
+    lease = Lease();lease.root=fake.lease.root;lease.wait_s=0.;lease.deadline=110.;lease.check=lambda deadline=None: None
+    other = OtherLease();other.root=lease.root
+    foreign = Lease();foreign.root=lease.root/'foreign'
+    with waiter.installed(fake.policy, fake.events.append, lease_class=Lease, **fake.kw):
+        with lease.block():
+            pass
+        with other.block():
+            pass
+        with foreign.block():
+            pass
+        monkeypatch.setattr(sys, 'argv', ['module', '--root', str(lease.root/'other')])
+        with lease.block():
+            pass
+    assert Lease.block is original
+    assert len(calls) == 4 and fake.policy.used_lease_roots == {str(lease.root)}
+
+
+@pytest.fixture
+def registered(tmp_path):
+    project = tmp_path
+    source = project/'visuotactile/state_resources.py'
+    source.parent.mkdir();source.write_text('# synthetic production source\n')
+    owner = project/'owner';owner.mkdir()
+    backend = project/'learning/A/backend';backend.mkdir(parents=True)
+    telemetry = owner/'shared_resources.json'
+    telemetry.write_text(json.dumps(dict(utc_epoch=100., ram_available_bytes=11*2**30, gpu_free_mib=5000)))
+    (backend/'shared_resources.json').symlink_to(telemetry)
+    session=dict(resource_policy='full_gpu_v1', resources=dict(min_gpu_free_mib=4096,
+        min_ram_gib=10,min_disk_gib=12),reserve_bytes=12*2**30,
+        deadline=waiter.ORIGINAL_DEADLINE,training_deadline=waiter.ORIGINAL_DEADLINE)
+    (backend/'session.json').write_text(json.dumps(session))
+    command=['-m','tools.tight_finish','residual_cache','--root',str(backend)]
+    registry=project/'registry.json'
+    cfg=dict(version=waiter.VERSION,wrapper_sha256=waiter.digest(SOURCE),
+        state_resources_sha256=waiter.digest(source),original_deadline=waiter.ORIGINAL_DEADLINE,
+        stop_paths=[str(owner/'STOP')],commands=dict(cacheA=dict(argv=command,
+            worker_root=str(backend),lease_roots=[str(backend)],telemetry_path=str(telemetry))))
+    registry.write_text(json.dumps(dict(scoped_resource_wait08=cfg)))
+    policy=waiter.LaunchPolicy(registry,'cacheA',command,project=project)
+    return SimpleNamespace(project=project,source=source,owner=owner,backend=backend,
+        telemetry=telemetry,session=session,command=command,registry=registry,cfg=cfg,policy=policy)
+
+
+@pytest.mark.parametrize('key,value', [
+    ('ram_available_bytes', float('nan')),('ram_available_bytes', True),
+    ('ram_available_bytes', -1),('gpu_free_mib',float('inf')),('gpu_free_mib',None),
+    ('utc_epoch',91.),('utc_epoch',103.),('utc_epoch',False)])
+def test_actual_validator_rejects_invalid_real_telemetry(registered,key,value):
+    row=json.loads(registered.telemetry.read_text());row[key]=value
+    registered.telemetry.write_text(json.dumps(row))
+    with pytest.raises(ValueError,match='telemetry'):
+        registered.policy.validate(SimpleNamespace(root=registered.backend),100.,True)
+
+
+def test_low_finite_capacity_is_valid_and_original_enter_decides(registered):
+    row=dict(utc_epoch=100.,ram_available_bytes=1,gpu_free_mib=0)
+    registered.telemetry.write_text(json.dumps(row))
+    assert registered.policy.validate(SimpleNamespace(root=registered.backend),100.,True)==row
+
+
+@pytest.mark.parametrize('resource', ['disk', 'ram', 'gpu'])
+def test_actual_fulllease_preentry_reserve_then_success_cpu_only(registered,monkeypatch,resource):
+    from visuotactile import state_resources as native
+    clock=Clock();events=[];bodies=[]
+    state=dict(disk=12*2**30,ram=11*2**30,gpu=5000)
+    state[resource]=1
+    def telemetry():
+        registered.telemetry.write_text(json.dumps(dict(utc_epoch=clock.now(),
+            ram_available_bytes=state['ram'],gpu_free_mib=state['gpu'])))
+    def recover():
+        state.update(disk=12*2**30,ram=11*2**30,gpu=5000)
+        telemetry()
+    telemetry();clock.on_sleep=recover
+    monkeypatch.setattr(native.time,'time',clock.now)
+    monkeypatch.setattr(native.shutil,'disk_usage',lambda path:SimpleNamespace(free=state['disk']))
+    monkeypatch.setattr(sys,'argv',['tools.tight_finish']+registered.command[2:])
+    lease=native.FullLease(registered.backend,deadline=waiter.ORIGINAL_DEADLINE)
+    original=native.FullLease.block
+    with waiter.installed(registered.policy,events.append,now=clock.now,
+                          monotonic=clock.now,sleep=clock.sleep):
+        with lease.block(cuda=True):
+            # No torch/CUDA call: the synthetic session has no allocator file.
+            bodies.append('one scientific body')
+    assert native.FullLease.block is original
+    assert bodies==['one scientific body'] and len(clock.sleeps)==1
+    assert events[0]['reason'] in waiter.RETRY_MESSAGES
+
+
+@pytest.mark.parametrize('change', ['limit','attachment','missing','malformed'])
+def test_session_attachment_and_bad_telemetry_hard_fail(registered, change):
+    if change=='limit':
+        row=registered.session;row['resources']['min_ram_gib']=9
+        (registered.backend/'session.json').write_text(json.dumps(row))
+    elif change=='attachment':
+        (registered.backend/'shared_resources.json').unlink()
+        (registered.backend/'shared_resources.json').write_text(registered.telemetry.read_text())
+    elif change=='missing':
+        registered.telemetry.unlink()
+    else:
+        registered.telemetry.write_text('bad json')
+    with pytest.raises((ValueError,FileNotFoundError)):
+        registered.policy.validate(SimpleNamespace(root=registered.backend),100.,True)
+
+
+@pytest.mark.parametrize('change', ['wrapper_sha','state_sha','deadline','argv','module'])
+def test_registration_exact_source_command_and_deadline(registered,change):
+    cfg=registered.cfg;command=list(registered.command)
+    if change=='wrapper_sha':cfg['wrapper_sha256']='bad'
+    elif change=='state_sha':cfg['state_resources_sha256']='bad'
+    elif change=='deadline':cfg['original_deadline']+=1
+    elif change=='argv':command+=['--smoke']
+    else:
+        command[1]='other.module';cfg['commands']['cacheA']['argv']=command
+    registered.registry.write_text(json.dumps(dict(scoped_resource_wait08=cfg)))
+    with pytest.raises(ValueError):
+        waiter.LaunchPolicy(registered.registry,'cacheA',command,project=registered.project)
+
+
+def test_cli_runpy_preserves_module_arguments_and_restores(monkeypatch, registered):
+    outputs = registered.project/'outputs';outputs.mkdir()
+    receipt=outputs/'receipt'
+    previous=list(sys.argv)
+    seen=[]
+    @contextmanager
+    def install(policy,emit):
+        seen.append('installed')
+        yield
+        seen.append('restored')
+    def run(module,*,run_name,alter_sys):
+        assert module=='tools.tight_finish' and run_name=='__main__' and alter_sys is True
+        assert sys.argv==['tools.tight_finish']+registered.command[2:]
+        seen.append('scientific_called_once')
+    factory=waiter.LaunchPolicy
+    monkeypatch.setattr(waiter,'LaunchPolicy',lambda *a: factory(*a,project=registered.project))
+    monkeypatch.setattr(waiter,'HERE',outputs)
+    monkeypatch.setattr(waiter,'installed',install)
+    monkeypatch.setattr(waiter.runpy,'run_module',run)
+    waiter.main(['--registration',str(registered.registry),'--command-key','cacheA',
+        '--receipt-dir',str(receipt),'--']+registered.command)
+    assert sys.argv==previous and seen==['installed','scientific_called_once','restored']
+    assert json.loads((receipt/'exit.json').read_text())['body_retries']==0
+    assert json.loads((receipt/'exit.json').read_text())['success'] is True

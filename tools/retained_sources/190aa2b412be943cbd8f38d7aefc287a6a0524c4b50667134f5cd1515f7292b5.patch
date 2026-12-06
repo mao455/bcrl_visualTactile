@@ -1,0 +1,153 @@
+diff --git a/research_docs/CHANGELOG.md b/research_docs/CHANGELOG.md
+index cdfba76..94b8d77 100644
+--- a/research_docs/CHANGELOG.md
++++ b/research_docs/CHANGELOG.md
+@@ -1,5 +1,17 @@
+ # Engineering change and verification log
+ 
++## 2026-11-04 — 用户紧急要求四任务各一张截图
++
++- 四个原生任务分别加载对应 released expert，seed17/group0，各执行30个原生控制步；
++  保存4张960×540真实RGB和一页PNG/PDF总览、原图ZIP。仅短程展示，不统计任务成功率。
++- 本地路径：`outputs/visuotactile/demos/four_tasks_20261104_01/`；原始任务、控制、物理、
++  研究模型与旧实验产物未改，补齐本机缺失的三个官方任务权重。截图与权重不公开上传。
++- 共5次启动：首次Kit初始化FileThread SIGABRT保留，唯一同seed新目录恢复成功；
++  调度交接复用同一个Kit进程，仅移除可选40%恢复滞回，45%准入与50%均值上限保持。
++- 4图逐张目视核查、PNG解码与ZIP完整性通过；自有worker全部退出。已测区间整卡均值
++  41.0754%、已报告完整60秒最大47.9124%；启动失败后到恢复前51.6312秒无采样，不能称全程连续监控。
++  详情在本地产物`delivery_verification.json`与各次原始日志；没有训练或重启旧Native DP实验。
++
+ ## 2026-11-01 — Native DINO缓存精度与后台恢复边界
+ 
+ - 恢复后实测：native_perception400/400，复现误差0，202独立尾帧overlay；History网络Gate
+@@ -1075,3 +1087,51 @@ Second real backgroundsuccess s930016 (226steps,145,407,980bytes) committed and
+   remains **50 passed**.  No Isaac Sim process or correction/RL training was
+   started by this change.  Runtime checkpoint and metric paths are recorded in
+   the current session handoff after the background jobs start.
++
++
++## 2026-11-12 用户要求清理 outputs 旧产物（部分完成，活跃依赖待确认）
++
++用户明确要求删除 outputs 中11月11日及以前的所有类型旧产物，覆盖此前保留旧产物的要求。
++按 UTC+8 2026-11-12 00:00 截止检查，并保留12日命名目录中的复制文件。
++实际发现 tight_dagger_matched_20261112_01 仍有训练进程；configuration.json 和 perception
++软链接直接依赖 tight_vision_20261109_01、tight_transformer_20261110_02、
++tight_dagger_pool_20261111_01 等旧路径。没有停止或修改该训练。
++本次先删除与保留目录无路径引用关联的旧文件/软链接 1367 项，共 0.440 GiB 逻辑大小，
++清理 336 个空目录；删除错误0、已删路径复查残留0。依赖检查采用保守的目录级引用闭包，
++包含历史来源引用，因此未删部分不能全部声称为训练必需。大部分旧产物尚未删除。
++清单与执行结果保存在本机 /tmp/bc_rl_output_cleanup_20261112/plan.json 和 result.json。
++后续彻底删除前需明确当前训练依赖如何处理；没有启动自动清理、重训或推送。
++
++
++## 2026-11-16T04:48:28.753327+08:00 — 当前真实接续入口（保留以上本工作树未提交记录）
++
++最新 Tight-Insertion 研究开发树是 `/home/CNS2025331827/docs/bc+rl_RSS_continuous_vision_20261114`，请先读该树的 `research_docs/SESSION_HANDOFF.md` 最新条目；实际代码与小报告推送到 origin 的 `feature/tight-state-foundation`。本原工作树已有的两份未提交说明保留，未执行 reset/覆盖。
++
++当前有界运行根为 `outputs/visuotactile/run/tight_fresh_20261116_02`；冻结训练/仿真树是 `/home/CNS2025331827/docs/bc+rl_RSS_fresh_grasp_20261116`，源码30aeb80。服务 `tight-fresh-night-20261116-02.service`，启动PID561430（是否仍活跃以systemd和真实命令为准），进度以该根 `night/state.json`、阶段owner_status和训练receipt为准。统一读取：在开发树执行 `python -m tools.tight_fresh_night_status --root /home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/tight_fresh_20261116_02`。绝对截止11月16日09:00 +08，非原旧run截止。
++
++已完成原26条的A/B两阶段更新与自主评估；B15在固定同后端种子有2次持物1秒，A15退步，来源保留A11/B15。16新增4条成功纠偏并训练完成，但固定开发持物A0/3、B0/4，两组候选不采用。两次软件故障与独立修复评估完整保留，不能计作通过的可靠循环。17当前新增4/4成功纠偏，真实DP更新中，采用显式早期起点采样及早期后端损失方案；尚未完成17/18两次连续真实全循环，也未释放无人值守屏障。所有后来结果请读开发树与上述现场JSON，不能把本段运行快照当最终结论。
++
++
++### 2026-11-16 夜间续接定位（保留本工作区原有改动）
++
++实际开发树为bc+rl_RSS_continuous_vision_20261114，已推origin/feature/tight-state-foundation至d6f3b60。17/18两次真实连续完整闭环已通过，但固定开发抓持未改善，保留A11/B15；03固定训练2条拟合与自主比较完成，A一例新增持续持物、B无收益。新04/第19轮冻结源码9772a5c，树bc+rl_RSS_fresh_precontact_20261116，systemd tight-fresh-night-20261116-04.service/PID623880，基于真实接近状态更早接管，两网络各8epochs/latest_repeat12，单轮有限、09:00截止。统一状态从开发树执行 python -m tools.tight_fresh_night_status --root /home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/tight_fresh_20261116_04。实际完整记录在开发树同名SESSION_HANDOFF及scripts/tight_fresh_night_20261116/README.md；不要以本段历史PID假定仍运行。原脏文件前缀完整保留。
++
++
++2026-11-16 06:41最新运行指针：先前623880已因repeat12下游CLI限制退出，未更新模型；4条新v3纠偏完整保留。已修复并在新冻结树bc+rl_RSS_fresh_precontact_fix_20261116 @4e48da5接续，当前owner tight-fresh-repeat12-recovery-20261116-04.service/PID627393，仍04/round19、09:00截止。17/18两个完整真实闭环监督通过；19新数据及A/B真实更新已检查，仅放行当前单轮后台继续。B第一遍每条新纠偏真实访问12次，后端与新自主结果仍待。独立CPU报告服务完成后写04/round_19/cycle_readout.json。统一状态入口及全部准确结果请读continuous_vision开发树最新SESSION_HANDOFF；历史失败未覆盖，原始数据未重采。
++
++
++2026-11-16 诊断接续：夜间19已结束，当前无训练/采集。最新集中报告在continuous_vision开发树research_docs/TIGHT_TRAINING_DIAGNOSIS_20261116.md；实际释放14.87GiB，16–19全部曲线及闭环分阶段已整理。保留A11/B15，不启动20。具体代码/图表/删除清单与当前结论见开发树最新SESSION_HANDOFF。本原树既有未提交内容完整保留。
++
++2026-11-16 10:58预算诊断新指针：开发树continuous_vision的最新handoff为准。当前tight_budget_20261116_01固定数据续训；原并行12轮OOM现场保留，完整11状态已恢复，serial-recovery服务PID725961顺序训练A/B，A12验证改善3.98%。未新增DAgger，A11/B15回退不变，原16:25:36截止。旧本树脏内容保留。
++
++
++2026-11-16T12:12+08:00 固定预算续接：A22/B24 DP已完成、选A14/B23；新DP后端输入正在刷新，未采新数据。详细记录与统一status入口在bc+rl_RSS_continuous_vision_20261114，root tight_budget_20261116_01；截止16:25:36未改。原有本地内容保留。
++
++
++### 2026-11-16 — 固定分布预算诊断完成，公开提交3bcccc0
++
++实际开发树 `/home/CNS2025331827/docs/bc+rl_RSS_continuous_vision_20261114`；完整结论见该树 `research_docs/TIGHT_TRAINING_DIAGNOSIS_20261116.md` 和最新handoff。提交3bcccc0已推origin/feature/tight-state-foundation。本工作树原有未提交说明保留，未reset或覆盖。
++
++预算root `outputs/visuotactile/run/tight_budget_20261116_01` 已全部完成：DP A22选14/B24选23，rear各24选22，0新数据/采样改动。三组16登记/14合法的5秒完整学生评估完成；原19同协议→延长完整配对，A hold60 1/7→4/7，B2/7→1/7，中间B短rear3/7。A候选有收益但未练稳，B长rear不晋升，A11/B15安全回退保留。前48步B闭环专家建议差翻倍，实际执行映射一致，详见集中报告。
++
++训练/finish/monitor均已inactive、MainPID0；不是后台仍在训练。当前各complete为true，原failure.json仅表示已保留的初始并行OOM。不要启动旧night任务、run.py train或重复恢复。下一次只读检查从实际开发树运行 `.venv_isaacsim/bin/python -m scripts.tight_budget_20261116.status`。
+diff --git a/research_docs/SESSION_HANDOFF.md b/research_docs/SESSION_HANDOFF.md
+index a216d98..92dfe52 100644
+--- a/research_docs/SESSION_HANDOFF.md
++++ b/research_docs/SESSION_HANDOFF.md
+@@ -1,5 +1,14 @@
+ # 当前会话交接：视觉—触觉研究
+ 
++## 2026-11-04 16:01（UTC+8）四任务截图交付
++
++用户要求四个原生装配任务分别短程运行、各拍一张。已完成：各自released expert、
++seed17/group0、每项30步，4张真实RGB及一页总览PNG/PDF、原图ZIP位于
++`outputs/visuotactile/demos/four_tasks_20261104_01/`。仅观看截图，不是任务完成/成功率实验。
++5次Kit启动中1次初始化abort，保留失败并仅恢复一次；4项最终截图齐全，自有进程退出。
++实测资源与51.6312秒恢复间隔缺测见CHANGELOG及本地delivery_verification.json。
++没有修改原任务/控制、训练、重启旧Native DP、覆盖历史证据或上传截图/权重；不自动重跑本批。
++
+ ## 2026-11-02 01:30（UTC+8）中期结果统计
+ 
+ 新增 `research_docs/NATIVE_DP_CURRENT_RESULTS_20261102.md`。当前可直接复核的六条诊断
+@@ -681,3 +690,59 @@ suite is 50 passed with one existing requests warning.
+ A formal 50-epoch run has not yet completed. New runs must use separate output
+ folders, `--batch-size 2 --amp bf16`, and are complete only when `report.json`
+ exists. No closed-loop or success-rate claim follows from these checks.
++
++
++## 2026-11-12 用户要求清理 outputs 旧产物（部分完成，活跃依赖待确认）
++
++用户明确要求删除 outputs 中11月11日及以前的所有类型旧产物，覆盖此前保留旧产物的要求。
++按 UTC+8 2026-11-12 00:00 截止检查，并保留12日命名目录中的复制文件。
++实际发现 tight_dagger_matched_20261112_01 仍有训练进程；configuration.json 和 perception
++软链接直接依赖 tight_vision_20261109_01、tight_transformer_20261110_02、
++tight_dagger_pool_20261111_01 等旧路径。没有停止或修改该训练。
++本次先删除与保留目录无路径引用关联的旧文件/软链接 1367 项，共 0.440 GiB 逻辑大小，
++清理 336 个空目录；删除错误0、已删路径复查残留0。依赖检查采用保守的目录级引用闭包，
++包含历史来源引用，因此未删部分不能全部声称为训练必需。大部分旧产物尚未删除。
++清单与执行结果保存在本机 /tmp/bc_rl_output_cleanup_20261112/plan.json 和 result.json。
++后续彻底删除前需明确当前训练依赖如何处理；没有启动自动清理、重训或推送。
++
++
++## 2026-11-16T04:48:28.753327+08:00 — 当前真实接续入口（保留以上本工作树未提交记录）
++
++最新 Tight-Insertion 研究开发树是 `/home/CNS2025331827/docs/bc+rl_RSS_continuous_vision_20261114`，请先读该树的 `research_docs/SESSION_HANDOFF.md` 最新条目；实际代码与小报告推送到 origin 的 `feature/tight-state-foundation`。本原工作树已有的两份未提交说明保留，未执行 reset/覆盖。
++
++当前有界运行根为 `outputs/visuotactile/run/tight_fresh_20261116_02`；冻结训练/仿真树是 `/home/CNS2025331827/docs/bc+rl_RSS_fresh_grasp_20261116`，源码30aeb80。服务 `tight-fresh-night-20261116-02.service`，启动PID561430（是否仍活跃以systemd和真实命令为准），进度以该根 `night/state.json`、阶段owner_status和训练receipt为准。统一读取：在开发树执行 `python -m tools.tight_fresh_night_status --root /home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/tight_fresh_20261116_02`。绝对截止11月16日09:00 +08，非原旧run截止。
++
++已完成原26条的A/B两阶段更新与自主评估；B15在固定同后端种子有2次持物1秒，A15退步，来源保留A11/B15。16新增4条成功纠偏并训练完成，但固定开发持物A0/3、B0/4，两组候选不采用。两次软件故障与独立修复评估完整保留，不能计作通过的可靠循环。17当前新增4/4成功纠偏，真实DP更新中，采用显式早期起点采样及早期后端损失方案；尚未完成17/18两次连续真实全循环，也未释放无人值守屏障。所有后来结果请读开发树与上述现场JSON，不能把本段运行快照当最终结论。
++
++
++### 2026-11-16 夜间续接定位（保留本工作区原有改动）
++
++实际开发树为bc+rl_RSS_continuous_vision_20261114，已推origin/feature/tight-state-foundation至d6f3b60。17/18两次真实连续完整闭环已通过，但固定开发抓持未改善，保留A11/B15；03固定训练2条拟合与自主比较完成，A一例新增持续持物、B无收益。新04/第19轮冻结源码9772a5c，树bc+rl_RSS_fresh_precontact_20261116，systemd tight-fresh-night-20261116-04.service/PID623880，基于真实接近状态更早接管，两网络各8epochs/latest_repeat12，单轮有限、09:00截止。统一状态从开发树执行 python -m tools.tight_fresh_night_status --root /home/CNS2025331827/docs/bc+rl_RSS/outputs/visuotactile/run/tight_fresh_20261116_04。实际完整记录在开发树同名SESSION_HANDOFF及scripts/tight_fresh_night_20261116/README.md；不要以本段历史PID假定仍运行。原脏文件前缀完整保留。
++
++
++2026-11-16 06:41最新运行指针：先前623880已因repeat12下游CLI限制退出，未更新模型；4条新v3纠偏完整保留。已修复并在新冻结树bc+rl_RSS_fresh_precontact_fix_20261116 @4e48da5接续，当前owner tight-fresh-repeat12-recovery-20261116-04.service/PID627393，仍04/round19、09:00截止。17/18两个完整真实闭环监督通过；19新数据及A/B真实更新已检查，仅放行当前单轮后台继续。B第一遍每条新纠偏真实访问12次，后端与新自主结果仍待。独立CPU报告服务完成后写04/round_19/cycle_readout.json。统一状态入口及全部准确结果请读continuous_vision开发树最新SESSION_HANDOFF；历史失败未覆盖，原始数据未重采。
++
++
++2026-11-16 诊断接续：夜间19已结束，当前无训练/采集。最新集中报告在continuous_vision开发树research_docs/TIGHT_TRAINING_DIAGNOSIS_20261116.md；实际释放14.87GiB，16–19全部曲线及闭环分阶段已整理。保留A11/B15，不启动20。具体代码/图表/删除清单与当前结论见开发树最新SESSION_HANDOFF。本原树既有未提交内容完整保留。
++
++2026-11-16 10:58预算诊断新指针：开发树continuous_vision的最新handoff为准。当前tight_budget_20261116_01固定数据续训；原并行12轮OOM现场保留，完整11状态已恢复，serial-recovery服务PID725961顺序训练A/B，A12验证改善3.98%。未新增DAgger，A11/B15回退不变，原16:25:36截止。旧本树脏内容保留。
++
++
++2026-11-16T12:12+08:00 固定预算续接：A22/B24 DP已完成、选A14/B23；新DP后端输入正在刷新，未采新数据。详细记录与统一status入口在bc+rl_RSS_continuous_vision_20261114，root tight_budget_20261116_01；截止16:25:36未改。原有本地内容保留。
++
++
++### 2026-11-16 — 固定分布预算诊断完成，公开提交3bcccc0
++
++实际开发树 `/home/CNS2025331827/docs/bc+rl_RSS_continuous_vision_20261114`；完整结论见该树 `research_docs/TIGHT_TRAINING_DIAGNOSIS_20261116.md` 和最新handoff。提交3bcccc0已推origin/feature/tight-state-foundation。本工作树原有未提交说明保留，未reset或覆盖。
++
++预算root `outputs/visuotactile/run/tight_budget_20261116_01` 已全部完成：DP A22选14/B24选23，rear各24选22，0新数据/采样改动。三组16登记/14合法的5秒完整学生评估完成；原19同协议→延长完整配对，A hold60 1/7→4/7，B2/7→1/7，中间B短rear3/7。A候选有收益但未练稳，B长rear不晋升，A11/B15安全回退保留。前48步B闭环专家建议差翻倍，实际执行映射一致，详见集中报告。
++
++训练/finish/monitor均已inactive、MainPID0；不是后台仍在训练。当前各complete为true，原failure.json仅表示已保留的初始并行OOM。不要启动旧night任务、run.py train或重复恢复。下一次只读检查从实际开发树运行 `.venv_isaacsim/bin/python -m scripts.tight_budget_20261116.status`。
++
++
++### 2026-11-16 15:30有界任务最新入口（保留本工作树原有未提交内容）
++实际开发树bc+rl_RSS_continuous_vision_20261114已推送8b946ca至origin/feature/tight-state-foundation。请读该树集中报告TIGHT_TRAINING_DIAGNOSIS_20261116.md开头。tight_fulltask_20261116_01于15:29:46停止：2成功专家纠偏、9完整视频、DP两组372更新；rear A683完成/B183部分。严格配对起点通过，但监控关闭导致软件中断，无有效最终分母；新候选未采用，禁止自动重启。原始数据与A11/B15保留，B last可在新时间窗口修复唯一监控owner后续接。
++
++### 2026-11-16 16:13 当前工作树续接指针（e6d48db已推原研究分支）
++
++实际开发树 `/home/CNS2025331827/docs/bc+rl_RSS_continuous_vision_20261114`，完整记录见该树集中诊断报告开头及最新handoff。接续8b946ca的 `tight_reliable_eval_20261116_01` 已完成四个实际初态×四套完整模型，共16合法完整任务，A长/B短/A11/B15均0/4原生插入，0软件中断；所有owned进程退出。实际初始q/qdot/目标配对差0，物理位姿误差亚微米；唯一monitor连续覆盖四作业，完成入口再调用0worker、未重跑任何结果。原9视频已实看时序画面和关键事件，报告区分抓空、未对准时手指伸展滑脱、专家插入后正常撤手。没有新增数据/训练，不晋升候选；原2纠偏及训练断点保留，不启动旧15:30任务。代码、小指标、关键图和报告已推 `origin/feature/tight-state-foundation`，HEAD `e6d48db`。本原始工作树既有修改未清除。
