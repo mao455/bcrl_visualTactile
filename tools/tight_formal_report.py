@@ -178,7 +178,10 @@ def build_report(root=ROOT, output=None):
     return dict(generated_utc=time.time(),state='complete' if all(s['state']=='complete' for s in stages.values()) else 'incomplete',
                 owner=owner,stages=stages,evaluations=evaluations,validations=validations,
                 completed_processes=read_json(output/'stages.json',[]),
-                weight_audit=read_json(output/'weight_audit.json',{}),
+                weight_audit=dict(theoretical_and_first_shuffle=read_json(output/'weight_audit.json',{}),
+                    actual_b=read_json(root/'outputs/visual_history_b/source_weights.json'),
+                    actual_fp=read_json(root/'outputs/implicitrdp_fp/source_weights.json'),
+                    nominal_frontend_identity=read_json(root/'outputs/visual_history_b/nominal_frontend_identity.json')),
                 resources=resource_summary(resources),performance_gates=read_json(output/'performance_gates.json',{}),
                 scope='fixed opened train/development states; no sealed final test; no additional data collection')
 

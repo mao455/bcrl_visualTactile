@@ -41,6 +41,19 @@ def verify_evaluation(result,front,back=None):
     return True
 
 
+def verify_final_ema(c):
+    latest=path(c['output'])/'frontend.pt'
+    milestone=path(c['output'])/f"frontend_epoch_{c['epochs']:04d}.pt"
+    recovery=torch.load(latest,map_location='cpu',weights_only=False,mmap=True)
+    final=torch.load(milestone,map_location='cpu',weights_only=False,mmap=True)
+    if recovery['identity']!=final['identity'] or recovery['epoch']!=final['epoch'] or recovery['updates']!=final['updates']:
+        raise ValueError('Final frontend and nominal-source recovery ages differ')
+    if set(recovery['ema'])!=set(final['ema']) or not all(torch.equal(recovery['ema'][k],final['ema'][k]) for k in final['ema']):
+        raise ValueError('Nominal-source EMA differs from the evaluated final milestone')
+    return dict(epoch=final['epoch'],updates=final['updates'],ema_tensors=len(final['ema']),maximum_difference=0,
+                recovery_sha256=milestone_metadata(latest)['sha256'],milestone_sha256=milestone_metadata(milestone)['sha256'])
+
+
 def checkpoint(c,stage):
     file=path(c['output'])/(stage+'.pt')
     if not file.exists():return dict(epoch=0,updates=0,position=0)
@@ -170,6 +183,9 @@ class Owner:
             if state['updates']<epoch*steps:raise RuntimeError('Training returned before required milestone')
             self.evaluate(c,stage,epoch)
             self.offline_evaluate(c,stage,epoch)
+            if stage=='frontend':
+                from tools.tight_weight_audit import actual_checkpoint
+                atomic_json(path(c['output'])/'source_weights.json',actual_checkpoint(path(c['output'])/'frontend.pt'))
 
 
 def main():
@@ -185,6 +201,7 @@ def main():
             try:
                 c=load_config(f'configs/{method}.json');owner.train_stage(c,'frontend')
                 if method=='visual_history_b':
+                    atomic_json(path(c['output'])/'nominal_frontend_identity.json',verify_final_ema(c))
                     owner.run('visual_history_b_prepare_backend',['prepare','--method',method,'--stage','backend'],c,'backend')
                     owner.train_stage(c,'backend')
             except (InterruptedError,KeyboardInterrupt):raise
