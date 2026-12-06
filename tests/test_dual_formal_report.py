@@ -46,3 +46,13 @@ def test_missing_execution_evidence_is_unknown_not_infinity():
     assert not s['execution_verified']
     assert all(v is None for v in s['execution_errors'].values())
     json.dumps(s,allow_nan=False)
+
+
+def test_resource_averages_use_elapsed_intervals_and_ignore_long_gaps():
+    from tools.tight_formal_report import resource_summary
+    rows=[dict(utc=0,utilization_percent=30,task='train'),dict(utc=10,utilization_percent=90,task='train'),dict(utc=40,utilization_percent=10,task='eval'),dict(utc=200,utilization_percent=100,task='eval')]
+    result=resource_summary(rows)
+    assert result['sampled_seconds']==40
+    assert result['time_weighted_gpu_percent']==75
+    assert result['by_task']['train']['weighted_gpu_percent']==75
+    assert 'eval' not in result['by_task']

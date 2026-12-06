@@ -112,6 +112,22 @@ def milestone_metadata(file):
     return _milestone_metadata(str(file),st.st_ino,st.st_size,st.st_mtime_ns)
 
 
+def resource_summary(rows):
+    samples=[r['utilization_percent'] for r in rows if 'utilization_percent' in r]
+    weighted=seconds=0.;groups={}
+    for current,following in zip(rows,rows[1:]):
+        duration=following.get('utc',0)-current.get('utc',0)
+        if not 0<duration<=60 or 'utilization_percent' not in current:continue
+        value=current['utilization_percent'];weighted+=duration*value;seconds+=duration
+        item=groups.setdefault(current.get('task','unknown'),dict(sampled_seconds=0.,weighted_gpu_percent=0.))
+        item['sampled_seconds']+=duration;item['weighted_gpu_percent']+=duration*value
+    for item in groups.values():item['weighted_gpu_percent']/=item['sampled_seconds']
+    return dict(samples=len(samples),sample_mean_gpu_percent=statistics.mean(samples) if samples else None,
+                sampled_seconds=seconds,time_weighted_gpu_percent=weighted/seconds if seconds else None,by_task=groups,
+                maximum_memory_mib=max((r.get('memory_mib',0) for r in rows),default=0),
+                scope='whole-device periodic samples; intervals over60s excluded; includes other users and is not exclusive GPU time')
+
+
 def build_report(root=ROOT, output=None):
     root=Path(root); output=Path(output or root/'outputs/formal_20261206')
     owner=read_json(output/'status.json', {})
@@ -159,14 +175,11 @@ def build_report(root=ROOT, output=None):
         stats['state']='complete' if all((stats['final_checkpoint_verified'],stats['final_evaluation_complete'],stats['all_milestone_evaluations_complete'],stats['all_milestone_validations_complete'])) else ('in_progress' if stats['updates'] else 'not_started')
         stages[key]=stats
     resources=read_lines(output/'resources.jsonl')
-    sampled=[r['utilization_percent'] for r in resources if 'utilization_percent' in r]
     return dict(generated_utc=time.time(),state='complete' if all(s['state']=='complete' for s in stages.values()) else 'incomplete',
                 owner=owner,stages=stages,evaluations=evaluations,validations=validations,
                 completed_processes=read_json(output/'stages.json',[]),
                 weight_audit=read_json(output/'weight_audit.json',{}),
-                resources=dict(samples=len(sampled),sample_mean_gpu_percent=statistics.mean(sampled) if sampled else None,
-                    maximum_memory_mib=max((r.get('memory_mib',0) for r in resources),default=0),
-                    scope='whole-device periodic samples; includes other users and is not exclusive GPU time'),
+                resources=resource_summary(resources),performance_gates=read_json(output/'performance_gates.json',{}),
                 scope='fixed opened train/development states; no sealed final test; no additional data collection')
 
 
@@ -195,6 +208,14 @@ def render(report):
         for name,receipt in values.items():
             m=receipt['metrics']
             lines.append(f"| {key}/{name} | {m.get('full_h_mse_rad2','不适用')} | {m.get('execution_mse_rad2',m.get('executed_mse_rad2'))} | {receipt.get('verified',False)} |")
+    gates=report.get('performance_gates',{})
+    lines+=['','真实短测的完整更新用时与显存（不同冷/暖缓存和批形状，不能据此声称单因素提速）：','',
+            '| 性能样本 | 完整更新秒 | CPU输入等待秒 | 峰值分配GiB |',
+            '|---|---:|---:|---:|']
+    for name,value in gates.get('profiles',{}).items():
+        if name.endswith('/profile.json'):
+            lines.append(f"| {name} | {value['step_seconds']:.4f} | {value.get('input_wait_seconds','未单列')} | {value['peak_cuda_bytes']/2**30:.2f} |")
+    lines+=['',f"确定性B恢复检查：{json.dumps(gates.get('deterministic_b_resume',{}),ensure_ascii=False)}。性能测试临时文件清理状态：{gates.get('cleanup_state','未记录')}，{gates.get('total_bytes',0)}字节。"]
     w=report['weight_audit']
     lines+=['','B目标为全训练池有效源动作等权；重叠窗口逆次数校正，臂手各1/2；尾批不重归一。FP保持有效batch内有效通道masked v-MSE，不引入B的逆重叠校正。',
             '',f"权重实际审计：{json.dumps(w,ensure_ascii=False)}",'',
