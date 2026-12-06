@@ -28,3 +28,10 @@ def test_duplicate_lock_does_not_truncate_live_owner(tmp_path):
 def test_evaluation_flags_alone_cannot_skip_checkpoint_binding(tmp_path):
     r=dict(software_complete=True,complete_native_episodes=True)
     assert not verify_evaluation(r,tmp_path/'missing.pt')
+
+
+def test_offline_receipt_flag_cannot_start_training():
+    from tools.tight_dual import main
+    with pytest.raises(SystemExit) as error:
+        main(['train','--method','implicitrdp_fp','--metrics-output','outputs/unwanted.json'])
+    assert error.value.code==2

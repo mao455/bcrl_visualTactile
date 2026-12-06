@@ -10,7 +10,10 @@ def main(argv=None):
     p.add_argument('--compile-backend',choices=['inductor','eager']);p.add_argument('--device',default='cuda');p.add_argument('--ticks',type=int);p.add_argument('--closed-loop',action='store_true')
     p.add_argument('--full-episode',action='store_true');p.add_argument('--evaluation-cohort',choices=['all','train','development'],default='all')
     p.add_argument('--num-envs',type=int,default=1);p.add_argument('--evaluation-output');p.add_argument('--backend-checkpoint');p.add_argument('--frontend-only',action='store_true')
-    a=p.parse_args(argv);c=load_config(a.config or f'configs/{a.method}.json')
+    p.add_argument('--metrics-output',help='Compact offline validation receipt under outputs/')
+    a=p.parse_args(argv)
+    if a.metrics_output and (a.operation!='evaluate' or a.full_episode or a.closed_loop):p.error('--metrics-output is for offline evaluate only')
+    c=load_config(a.config or f'configs/{a.method}.json')
     if c['method']!=a.method:p.error('Config/method mismatch')
     if a.compile_backend:c['compile_backend']=a.compile_backend
     if a.operation=='prepare':
@@ -26,5 +29,14 @@ def main(argv=None):
         from visuotactile.dual_deployment import closed_loop
         result=closed_loop(c,checkpoint=a.checkpoint,ticks=a.ticks or 16,device=a.device)
     else:result=(evaluate_backend if a.stage=='backend' else evaluate)(c,checkpoint=a.checkpoint,device=a.device,limit=a.ticks)
+    if a.metrics_output:
+        from visuotactile.dual_data import ROOT,path,sha256,atomic_json
+        from visuotactile.dual_training import identity
+        output=path(a.metrics_output)
+        if not output.resolve().is_relative_to(ROOT/'outputs'):p.error('Metrics output must be under outputs/')
+        checkpoint=path(a.checkpoint or path(c['output'])/(a.stage+'.pt'))
+        receipt=dict(identity=identity(c,a.stage),checkpoint_sha256=sha256(checkpoint),metrics=result)
+        if a.stage=='backend':receipt['frontend_sha256']=sha256(path(c['output'])/'frontend.pt')
+        atomic_json(output,receipt)
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=='__main__':main()

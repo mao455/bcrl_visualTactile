@@ -127,6 +127,28 @@ class Owner:
                 time.sleep(30)
         result=json.loads((out/'result.json').read_text())
         if not verify_evaluation(result,front,back):raise RuntimeError('Full evaluation/registration/checkpoint/execution verification failed')
+    def offline_evaluate(self,c,stage,epoch):
+        file=path(c['output'])/f'validation/{stage}_epoch_{epoch:04d}.json'
+        weight=path(c['output'])/f'{stage}_epoch_{epoch:04d}.pt'
+        metadata=milestone_metadata(weight)
+        if not file.exists():
+            args=['evaluate','--method',c['method'],'--stage',stage,'--checkpoint',str(weight),'--metrics-output',str(file)]
+            for attempt in range(3):
+                try:
+                    self.run(f"{c['method']}_{stage}_validation_{epoch:04d}",args,c,stage);break
+                except InfrastructureFailure:
+                    if attempt==2:raise
+                    time.sleep(30)
+        value=json.loads(file.read_text());metrics=value['metrics']
+        pool=Pool(c['manifest']);expected=sum(int(pool.records[i]['supervision_mask'].sum()) for i in pool.ids('validation'))
+        actual=metrics['valid_ticks'] if stage=='backend' else metrics['execution_channels']//29
+        if value['checkpoint_sha256']!=metadata['sha256'] or value['identity']!=identity(c,stage) or actual!=expected:
+            raise ValueError('Offline validation checkpoint/data identity or valid-action coverage mismatch')
+        if stage=='backend' and value.get('frontend_sha256')!=metadata['identity'].get('frontend_sha256'):
+            raise ValueError('Offline feedback validation used a different nominal frontend')
+        if not all(math.isfinite(v) for v in metrics.values() if isinstance(v,(float,int))):
+            raise ValueError('Nonfinite offline validation result')
+
     def train_stage(self,c,stage):
         method=c['method'];p=Pool(c['manifest']);n=len(p.ids('train')) if method=='visual_history_b' else sum(int(p.records[i]['supervision_mask'].sum()) for i in p.ids('train'))
         steps=n if stage=='backend' else math.ceil(n/c['effective_batch'])
@@ -147,6 +169,7 @@ class Owner:
             state=checkpoint(c,stage)
             if state['updates']<epoch*steps:raise RuntimeError('Training returned before required milestone')
             self.evaluate(c,stage,epoch)
+            self.offline_evaluate(c,stage,epoch)
 
 
 def main():

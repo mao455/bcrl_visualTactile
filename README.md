@@ -119,3 +119,10 @@ OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m tools.tight_weight_audit --checkp
 ```
 
 汇总覆盖写入`outputs/formal_20261206/report.md`和`summary.json`，包括暖态速度、剩余训练计算量、固定训练/开发初态对照及阶段失败。调度器有独占锁和遗留子进程检查；重启前须确认原owner与其训练/评估子进程已退出。单线工程异常会保留断点并继续另一独立方法，失败不会标成完成。离线验证完整保留masked前缀上的计划时钟：全H评分只计合法刷新对应的连续专家段，执行槽评分计每个合法当前动作，接管不重置K游标；FP预测输入不含监督标签或未来力。
+
+调度器在每个固定里程碑另跑完整6条验证历史，检查1843个有效动作覆盖并保存小型JSON至各方法的`validation/`。这些是离线回放误差，与完整自主成功率分别报告。单独生成同类证据可使用：
+
+```bash
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --checkpoint outputs/visual_history_b/frontend_epoch_0060.pt --metrics-output outputs/visual_history_b/validation/frontend_epoch_0060.json
+OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m tools.tight_weight_audit --checkpoint outputs/implicitrdp_fp/frontend.pt
+```

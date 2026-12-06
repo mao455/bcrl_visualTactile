@@ -115,14 +115,16 @@ def milestone_metadata(file):
 def build_report(root=ROOT, output=None):
     root=Path(root); output=Path(output or root/'outputs/formal_20261206')
     owner=read_json(output/'status.json', {})
-    stages={}; evaluations={}
+    stages={}; evaluations={}; validations={}
     for method, stage, epochs, steps in STAGES:
         directory=root/'outputs'/method
         prefix='backend_' if stage=='backend' else ''
         stats=curve_summary(read_lines(directory/(prefix+'curve.jsonl')),epochs*steps)
         stats.update(epochs_completed=stats['updates']//steps, required_epochs=epochs)
         key=method+'/'+stage
-        evaluations[key]={}
+        evaluations[key]={};validations[key]={}
+        for file in sorted((directory/'validation').glob(stage+'_epoch_*.json')):
+            validations[key][file.stem]=read_json(file)
         for file in sorted((directory/'evaluations').glob(stage+'_epoch_*/result.json')):
             evaluations[key][file.parent.name]=evaluation_summary(read_json(file))
         config=read_json(root/'configs'/(method+'.json'),{})
@@ -139,18 +141,27 @@ def build_report(root=ROOT, output=None):
                            (method!='visual_history_b' or value.get('frontend_only')==(stage=='frontend')))
             if stage=='backend' and metadata:
                 result_ok=result_ok and value.get('frontend_sha256')==metadata['identity'].get('frontend_sha256')
-            verified[e]=dict(checkpoint=checkpoint_ok,evaluation=result_ok)
+            receipt=validations[key].get(name,{})
+            metrics=receipt.get('metrics',{})
+            covered=metrics.get('valid_ticks',0) if stage=='backend' else metrics.get('execution_channels',0)//29
+            validation_ok=bool(metadata and receipt.get('checkpoint_sha256')==metadata['sha256'] and
+                               receipt.get('identity',{}).get('config')==config and receipt.get('identity',{}).get('stage')==stage and
+                               covered==1843 and all(math.isfinite(v) for v in metrics.values() if isinstance(v,(float,int))))
+            if stage=='backend' and metadata:validation_ok=validation_ok and receipt.get('frontend_sha256')==metadata['identity'].get('frontend_sha256')
+            if receipt:receipt['verified']=validation_ok
+            verified[e]=dict(checkpoint=checkpoint_ok,evaluation=result_ok,validation=validation_ok)
             if value:value['checkpoint_binding_verified']=checkpoint_ok and result_ok
         final=verified.get(epochs,{})
         stats['final_checkpoint_verified']=final.get('checkpoint',False)
         stats['final_evaluation_complete']=final.get('evaluation',False)
         stats['all_milestone_evaluations_complete']=bool(milestones) and all(v['checkpoint'] and v['evaluation'] for v in verified.values())
-        stats['state']='complete' if all((stats['final_checkpoint_verified'],stats['final_evaluation_complete'],stats['all_milestone_evaluations_complete'])) else ('in_progress' if stats['updates'] else 'not_started')
+        stats['all_milestone_validations_complete']=bool(milestones) and all(v['validation'] for v in verified.values())
+        stats['state']='complete' if all((stats['final_checkpoint_verified'],stats['final_evaluation_complete'],stats['all_milestone_evaluations_complete'],stats['all_milestone_validations_complete'])) else ('in_progress' if stats['updates'] else 'not_started')
         stages[key]=stats
     resources=read_lines(output/'resources.jsonl')
     sampled=[r['utilization_percent'] for r in resources if 'utilization_percent' in r]
     return dict(generated_utc=time.time(),state='complete' if all(s['state']=='complete' for s in stages.values()) else 'incomplete',
-                owner=owner,stages=stages,evaluations=evaluations,
+                owner=owner,stages=stages,evaluations=evaluations,validations=validations,
                 completed_processes=read_json(output/'stages.json',[]),
                 weight_audit=read_json(output/'weight_audit.json',{}),
                 resources=dict(samples=len(sampled),sample_mean_gpu_percent=statistics.mean(sampled) if sampled else None,
@@ -177,12 +188,19 @@ def render(report):
                 if not s:continue
                 c=s['counts']; conditional=s.get('held_to_near60')
                 lines.append(f"| {key}/{name} | {cohort} | {s['legal']}/{s['attempts']} | {c['held12']} | {conditional if conditional is not None else '无持稳分母'} | {c['first_native15mm_gate']} | {c['native_cumulative10_first_subgoal']} | {c['strict_success']} |")
+    lines+=['','固定6条验证历史（1843个有效动作）的回放误差：','',
+            '| 阶段/检查点 | 全H MSE rad² | 执行 MSE rad² | 身份与覆盖核验 |',
+            '|---|---:|---:|---|']
+    for key,values in report.get('validations',{}).items():
+        for name,receipt in values.items():
+            m=receipt['metrics']
+            lines.append(f"| {key}/{name} | {m.get('full_h_mse_rad2','不适用')} | {m.get('execution_mse_rad2',m.get('executed_mse_rad2'))} | {receipt.get('verified',False)} |")
     w=report['weight_audit']
     lines+=['','B目标为全训练池有效源动作等权；重叠窗口逆次数校正，臂手各1/2；尾批不重归一。FP保持有效batch内有效通道masked v-MSE，不引入B的逆重叠校正。',
             '',f"权重实际审计：{json.dumps(w,ensure_ascii=False)}",'',
             f"资源采样：{json.dumps(report['resources'],ensure_ascii=False)}",'',
             '原生终止原因、阶段失败、首次偏离筛查、各回合延迟范围和命令/PD误差保留于同目录summary.json。延迟范围不是池化分位数；首次偏离为历史诊断筛查，null不表示已证明无偏离。', '',
-            '只有正式末轮checkpoint年龄与末轮完整12初态评估都通过，阶段才标记complete。当前报告不把短训、部分回合或低阶段进度写作正式完成。']
+            '只有正式末轮checkpoint年龄、各固定里程碑的完整12初态评估和1843动作离线验证都通过，阶段才标记complete。当前报告不把短训、部分回合或低阶段进度写作正式完成。']
     return '\n'.join(lines)+'\n'
 
 

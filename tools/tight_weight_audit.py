@@ -66,8 +66,39 @@ def actual_b_checkpoint(filename):
                 scope='actual accumulated pre-clipping/Adam source coefficients; not inferred from history lengths')
 
 
+def actual_fp_checkpoint(filename):
+    s=torch.load(filename,map_location='cpu',weights_only=False,mmap=True)
+    c=s['identity']['config']
+    if c['method']!='implicitrdp_fp' or s['identity']['stage']!='frontend':raise ValueError('Expected an FP recovery checkpoint')
+    pool=Pool(c['manifest']);actions=[];forces=[];visits=[]
+    for identity in pool.ids('train'):
+        d=pool.trajectory(identity).data;e=s['exposure'][identity];m=d['supervision_mask']
+        action=e['action_coefficient'];force=e['force_coefficient']
+        next_force=torch.cat((d['force_valid'][1:],torch.zeros_like(d['force_valid'][:1])))&m[:,None]
+        if action[~m].abs().sum() or force[~next_force].abs().sum():raise ValueError('Invalid source action or missing future force has optimizer weight')
+        if not torch.isfinite(action).all() or not torch.isfinite(force).all():raise ValueError('Nonfinite source coefficient')
+        actions.append(action[m]);forces.append(force[next_force]);visits.append(e['first_slot'][m])
+    def summarize(values):
+        v=torch.cat(values);positive=v[v>0]
+        return dict(channels=len(v),positive_channels=len(positive),minimum=float(positive.min()) if len(positive) else None,
+                    maximum=float(positive.max()) if len(positive) else None,mean=float(v.mean()),
+                    maximum_to_minimum=float(positive.max()/positive.min()) if len(positive) else None)
+    v=torch.cat(visits)
+    return dict(epoch=s['epoch'],updates=s['updates'],position=s['position'],source_actions=len(v),
+                minimum_first_slot_visits=int(v.min()),maximum_first_slot_visits=int(v.max()),
+                action_channel_sum_update_coefficient=summarize(actions),future_force_channel_sum_update_coefficient=summarize(forces),
+                invalid_source_and_missing_force_coefficient=0,
+                scope='actual cumulative per-channel masked v-MSE coefficients before Adam; author FP overlap retained; force coefficient indexed by action t for F[t+1]')
+
+
+def actual_checkpoint(filename):
+    s=torch.load(filename,map_location='cpu',weights_only=False,mmap=True)
+    method=s['identity']['config']['method'];del s
+    return (actual_b_checkpoint if method=='visual_history_b' else actual_fp_checkpoint)(filename)
+
+
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser(__doc__);parser.add_argument('--checkpoint')
     args=parser.parse_args()
-    print(json.dumps(actual_b_checkpoint(args.checkpoint) if args.checkpoint else audit(),indent=2))
+    print(json.dumps(actual_checkpoint(args.checkpoint) if args.checkpoint else audit(),indent=2))
