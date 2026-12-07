@@ -31,9 +31,9 @@ cd /home/CNS2025331827/docs/bc+rl_RSS
 
 # Tight-Insertion 双线工程
 
-本仓库是 [Play2Perfect](https://github.com/kushal2000/play2perfect) 的研究分支，当前入口用于 KUKA 7 + SHARPA 22 的 Tight-Insertion。环境、120 Hz 物理、60 Hz 控制、原生增益、限位、速度限制和评分保持原接口。安装参见 [Isaac Sim / Isaac Lab](docs/isaacsim_installation.md)，本机使用 Python 3.11 的 `.venv_isaacsim/bin/python`。其他机器人代码保留。当前已授权双线正式训练、完整开发评估，以及两条原正式程序结束后各一轮 DAgger；PPO 和封存终测不启动。
+本仓库是 [Play2Perfect](https://github.com/kushal2000/play2perfect) 的研究分支，当前入口用于 KUKA 7 + SHARPA 22 的 Tight-Insertion。环境、120 Hz 物理、60 Hz 控制、原生增益、限位、速度限制和评分保持原接口。安装参见 [Isaac Sim / Isaac Lab](docs/isaacsim_installation.md)，本机使用 Python 3.11 的 `.venv_isaacsim/bin/python`。其他机器人代码保留。当前授权为上方匹配 A/B 与一次共享 DAgger；FP 已取消，B 基础训练已完成，不重复训练。PPO 和封存终测不启动。
 
-两种方法独立建模、训练、归一化和缓存，共用原始传感器读取与实际位置执行接口。所有新数据路径相对项目根解析；运行输出仅写入 `outputs/`。旧学生权重已删除，不能再原样回放旧学生。正式训练须从头开始；烟测权重不作为正式初始化。
+两种方法独立建模、训练、归一化和缓存，共用原始传感器读取与实际位置执行接口。所有新数据路径相对项目根解析；运行输出仅写入 `outputs/`。旧学生权重已删除，不能再原样回放旧学生。新 A 基础训练从头开始；共享 DAgger 补训继承各自最佳匹配策略。烟测权重不作为正式初始化。
 
 ## 输入与目录
 
@@ -127,35 +127,19 @@ OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m pytest -q tests/test_dual_contrac
 
 重放命令需要先生成对应烟测前端，B还需对应后端。验收权重已清理，正式运行不会继承烟测。短训、离线误差和有限接线检查均不是自主成功率或正式研究结果。
 
-## 正式训练与完整开发评估
+## 当前正式流程与完整开发评估
 
-2026-12-06 用户已授权正式 FP600、B前端60与完整后端60。自动调度保持网络与学习超参，按固定阶段权重完整评估，不按早期成功率改目标。FP里程碑1/50/100/200/400/600，B前后端各1/10/30/60；保留正式末轮、恢复状态及固定里程碑。封存终测不打开。
-
-```bash
-OMP_NUM_THREADS=2 CUBLAS_WORKSPACE_CONFIG=:4096:8 .venv_isaacsim/bin/python -m tools.tight_formal
-# 调度器退出后重启同一命令，从已有严格身份匹配的断点继续。
-.venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp --full-episode --num-envs 2 --evaluation-output outputs/implicitrdp_fp/evaluation_manual
-.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --full-episode --num-envs 2 --evaluation-output outputs/visual_history_b/evaluation_manual
-```
-
-2026-12-07 运行利用率目标按最新授权改为约90%（87–93%区间），由独立的 `configs/formal_runtime.json` 控制。调度器每秒采样、每30秒按滚动均值调整等待；不改学习配置、有效batch、模型、采样或优化器数学。若旧调度器退出但原训练子进程仍存活，可用 `--adopt-running` 校验PID、启动时刻、项目目录和命令后接管监控；不重启该训练进程。接管后的进程退出码未知，必须以严格身份匹配的持久化断点和目标里程碑核验完成。
-
-完整评估使用固定已打开的4个训练初态和8个开发初态，直到原生成功、物理失败或原生超时；`--full-episode`拒绝`--ticks`。B前端阶段另加`--frontend-only`，正式完整策略必须有匹配反馈权重。报告原生严格成功、held12、60mm、15mm、首子目标、阶段失败、首次偏离筛查、执行时延及训练/开发差异。偏离筛查仅诊断，不调用教师。
-
-进度见`outputs/formal_20261206/status.json`与各线`progress.json`、`backend_progress.json`、`curve.jsonl`。记录实际更新、源拍曝光和优化器前系数、损失、梯度、显存及滚动时间估计。FP采用4个CPU预取进程；B冻结DINO按两帧一组使用相同六图kernel，视觉条件向量批处理并在窗口微批后只反传历史一次。数学目标与数据覆盖不变。B名义DDIM批处理候选未通过命令数值门禁，保持串行。确定性训练用相同形状的3×4平均池化替代可整除的18×32→6×8自适应平均池化；真实B断点续训与不中断两次更新参数逐值一致。
-
-进度汇总与实际权重审计（CPU，只读模型/曲线）如下。报告仅在固定里程碑的权重身份、完整原生回合与执行误差都通过时标记完成；不会因调度器写出complete便宣布训练完成。
+只使用顶部 `tools.tight_matched_ab` 单一调度入口。旧 FP/B 调度入口 `tools.tight_formal` 与旧报告 watcher 已禁用，不能用来恢复本轮任务。
 
 ```bash
-.venv_isaacsim/bin/python -m tools.tight_formal_report --watch
-OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m tools.tight_weight_audit --checkpoint outputs/visual_history_b/frontend.pt
+# 读取实际状态，生成精简中文报告；只读训练/评估，不占用 GPU。
+python3 -m tools.tight_matched_report
+# 持续更新至 owner 完成或工程异常；进程有独占锁，不重复启动。
+python3 -m tools.tight_matched_report --watch
 ```
 
-汇总覆盖写入`outputs/formal_20261206/report.md`和`summary.json`，包括暖态速度、剩余训练计算量、固定训练/开发初态对照及阶段失败。调度器有独占锁和遗留子进程检查；重启前须确认原owner与其训练/评估子进程已退出。单线工程异常会保留断点并继续另一独立方法，失败不会标成完成。离线验证完整保留masked前缀上的计划时钟：全H评分只计合法刷新对应的连续专家段，执行槽评分计每个合法当前动作，接管不重置K游标；FP预测输入不含监督标签或未来力。
+报告覆盖写入 `outputs/matched_ab_20261207/report.md` 与 `summary.json`。它区分原8个开发初态和扩大32个配对初态，分别报告训练初态、非法初态、技术未知、固定末轮和最佳模型。预定后端10/30/60的扩大完整评估全部闭合、完整可恢复基础权重通过核验后，才允许一次共享DAgger采集。
 
-调度器在每个固定里程碑另跑完整6条验证历史，检查1843个有效动作覆盖并保存小型JSON至各方法的`validation/`。这些是离线回放误差，与完整自主成功率分别报告。单独生成同类证据可使用：
+训练快照严格绑定配置、数据、统计量与模型身份，后端额外绑定匹配前端 SHA；恢复使用原始随机状态、轨迹排列和优化器状态。阶段剩余时间根据真实更新耗时估计，不包括后续评估、缓存生成或外部资源等待。共享机器上的 GPU 利用率不等于本项目独占利用率。
 
-```bash
-.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --checkpoint outputs/visual_history_b/frontend_epoch_0060.pt --metrics-output outputs/visual_history_b/validation/frontend_epoch_0060.json
-OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m tools.tight_weight_audit --checkpoint outputs/implicitrdp_fp/frontend.pt
-```
+完整回合使用原120Hz物理、60Hz控制、原生终止条件和严格评分。墙钟时延单独报告。扩散种子、初态、批次顺序和lane数固定；阶段结果不用于更改架构、学习率或追加搜索。偏离筛查只用于诊断或已授权训练采集，不进入学生网络。开发评估不保存训练HDF5，也不加入训练池。
