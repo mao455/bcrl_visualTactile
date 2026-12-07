@@ -37,17 +37,19 @@ def evaluate(c, *, checkpoint=None, device='cuda', limit=None):
     metrics=dict(full_h_error2=0.,full_h_channels=0,execution_error2=0.,execution_channels=0,
                  full_h_legal_refreshes=0,full_h_masked_refreshes=0)
     for identity in pool.ids('validation')[:1 if c.get('smoke_ticks') else None]:
-        tr=pool.trajectory(identity);d=tr.data;n=min(len(tr),limit or c.get('smoke_ticks',len(tr)))
+        tr=pool.trajectory(identity);d=dict(tr.data);
+        if c['method']=='visual_history_a':d['u']=d['q_reached']
+        n=min(len(tr),limit or c.get('smoke_ticks',len(tr)))
         generator=torch.Generator(device=device).manual_seed(c['seed'])
-        commit=3 if c['method']=='visual_history_b' else 6
-        if c['method']=='visual_history_b':
+        commit=3 if c['method'] in ('visual_history_a','visual_history_b') else 6
+        if c['method'] in ('visual_history_a','visual_history_b'):
             from .visual_history_b.features import load_or_build
             features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=n),device)
             condition,_,_=model.encode(move(d,device),features,stop=n)
         for refresh in range(0,n,commit):
             key='full_h_legal_refreshes' if bool(d['supervision_mask'][refresh]) else 'full_h_masked_refreshes'
             metrics[key]+=1
-            if c['method']=='visual_history_b':
+            if c['method'] in ('visual_history_a','visual_history_b'):
                 prediction=model.predict(condition[refresh:refresh+1],torch.randn(1,12,29,device=device,generator=generator)).cpu()[0]
                 for j in range(min(commit,n-refresh)):
                     score_prediction(metrics,d,prediction,refresh,refresh+j,offset=0,full_h=j==0)

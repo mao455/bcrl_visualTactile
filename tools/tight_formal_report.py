@@ -239,6 +239,7 @@ def write_report(root,output):
 def main():
     p=argparse.ArgumentParser(__doc__);p.add_argument('--output',default='outputs/formal_20261206');p.add_argument('--watch',action='store_true')
     a=p.parse_args();out=ROOT/a.output
+    if a.watch and (ROOT/'configs/research_cancellation.json').exists():raise SystemExit('Retired report watcher; FP cancelled')
     if not out.resolve().is_relative_to(ROOT/'outputs'):p.error('Report must remain under outputs/')
     while True:
         report=write_report(ROOT,out)

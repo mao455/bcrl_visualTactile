@@ -271,6 +271,8 @@ class Owner:
 
 
 def main():
+    if (ROOT/"configs/research_cancellation.json").exists():
+        raise SystemExit("Retired formal owner: FP cancelled; use matched A/B owner")
     parser=argparse.ArgumentParser(__doc__);parser.add_argument('--output',default='outputs/formal_20261206');parser.add_argument('--method',choices=['all','visual_history_b','implicitrdp_fp'],default='all');parser.add_argument('--adopt-running',action='store_true');a=parser.parse_args()
     owner=Owner(a.output,adopt_running=a.adopt_running)
     failures={}

@@ -13,7 +13,7 @@ class SensorController:
         self.c=c;self.device=device;self.model,self.front_sha=load_frontend(c,checkpoint,device)
         self.limits=torch.as_tensor(metadata['joint_limits_rad'][0],device=device)
         self.lanes={};self.backend=None;self.dino=None
-        if c['method']=='visual_history_b':
+        if c['method'] in ('visual_history_a','visual_history_b'):
             from .models.native_vision import NativeDinoSpatial
             from .visual_history_b.feedback import new_feedback
             self.dino=NativeDinoSpatial().to(device).eval()

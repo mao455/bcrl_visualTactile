@@ -8,6 +8,9 @@ from ..models.native_dp import CURRENT_WEIGHT_RESIDUAL_HISTORY_VERSION
 
 
 def new_feedback(statistics):
+    statistics=dict(statistics)
+    if 'command_scale' in statistics:
+        statistics.update(action_scale=statistics['command_scale'],action_offset=statistics['command_offset'])
     model=TargetResidual({k:torch.as_tensor(statistics[k]) for k in ('robot_mean','robot_std','action_scale','action_offset')},
         torch.ones(29),execution_adapter=REACHABLE_POSITION_EXECUTION,loss_contract=SPAN_PROJECTION_FY_LOSS,
         output_contract=REACHABLE_CENTERED_OUTPUT,history_contract=dict(version=CURRENT_WEIGHT_RESIDUAL_HISTORY_VERSION),horizon=12)

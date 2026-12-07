@@ -1,3 +1,34 @@
+# 当前研究：严格匹配的 visual_history_a / visual_history_b
+
+FP 已按 2026-12-07 指令永久退出本轮调度；保留一个第106轮/43354更新的完整恢复状态和既有数值评估，不再训练、评估或采集 FP。旧 `tools.tight_formal` 调度器拒绝启动。
+
+A 完全复用已完成 B 的网络与初始化。A 只改前端到达状态标签及其原有系数的 FK/手几何监督；B 目标和正式配置保持。两组 H12/K3、DDIM16，当前87维本体、独立三时刻视觉读出、完整反馈主干一致。前端逆重叠加权后按全训练池有效源拍归一；几何只读训练的 after-transition 上下文，绝不进入模型条件。辅助几何使用各阶段半数唯一源拍和逆包含概率，种子绑定轨迹/轮次/访问，恢复后不重复重置。B 后端原有目标和优化方法直接复用；A 后端的动作统计仍为实际执行命令。
+
+```bash
+cd /home/CNS2025331827/docs/bc+rl_RSS
+.venv_isaacsim/bin/python -m tools.tight_ab_audit
+.venv_isaacsim/bin/python -m tools.tight_matched_ab
+```
+
+统一 owner 使用独占锁，检查遗留子进程，等待跨手抓取队列释放 GPU 后执行；不使用目标利用率 sleep。检查 `outputs/matched_ab_20261207/status.json` 获取实际任务、更新、耗时和训练阶段剩余时间。工程失败不会被记成物理失败或成功；修复后用同一命令恢复，已完成且身份一致的阶段跳过。完整训练、验证、扩大自主评估和一次共享 DAgger 均由该入口串联，B 基础权重不重训。
+
+手动 A 入口（不要与 owner 并发）：
+
+```bash
+.venv_isaacsim/bin/python -m tools.tight_project prepare --method visual_history_a
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_a
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_a --resume outputs/visual_history_a/frontend.pt
+.venv_isaacsim/bin/python -m tools.tight_project prepare --method visual_history_a --stage backend
+.venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_a --stage backend
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_a --full-episode --evaluation-cohort expanded --num-envs 2 --checkpoint outputs/visual_history_a/frontend.pt --backend-checkpoint outputs/visual_history_a/backend_epoch_0060.pt --evaluation-output outputs/visual_history_a/expanded/manual_final
+```
+
+扩大开发集为32初态，另4个训练初态；双方同批次顺序、事件/扩散种子和原生评分。后端10/30/60按严格成功数优先、阶段数打破平局、再选较早轮次；保留60轮。封存291203200–231继续关闭。预注册配置在 `configs/matched_ab_research.json`。
+
+一次 DAgger 为每组相同8训练 family 机会；全部学生前缀与两拍交接保留但 mask=0，只接受真正执行且合法的专家后缀。合并去重后的同一训练池供两组使用，验证集不变。补训从各自最佳匹配策略开始，前端8轮、完整后端60轮；统一重置优化器、保留原归一化和前端EMA年龄。不会把开发轨迹加入训练，也不会自动第二轮。代码存在不表示所有实际阶段已完成；结果以状态、严格checkpoint身份和完整回合结果为准。
+
+---
+
 # Tight-Insertion 双线工程
 
 本仓库是 [Play2Perfect](https://github.com/kushal2000/play2perfect) 的研究分支，当前入口用于 KUKA 7 + SHARPA 22 的 Tight-Insertion。环境、120 Hz 物理、60 Hz 控制、原生增益、限位、速度限制和评分保持原接口。安装参见 [Isaac Sim / Isaac Lab](docs/isaacsim_installation.md)，本机使用 Python 3.11 的 `.venv_isaacsim/bin/python`。其他机器人代码保留。当前已授权双线正式训练、完整开发评估，以及两条原正式程序结束后各一轮 DAgger；PPO 和封存终测不启动。

@@ -4,17 +4,19 @@ from visuotactile.dual_training import load_config,prepare,train,evaluate,evalua
 
 def main(argv=None):
     p=argparse.ArgumentParser(__doc__);p.add_argument('operation',choices=['prepare','train','evaluate'])
-    p.add_argument('--method',choices=['implicitrdp_fp','visual_history_b'],required=True)
+    p.add_argument('--method',choices=['implicitrdp_fp','visual_history_b','visual_history_a'],required=True)
     p.add_argument('--config');p.add_argument('--resume');p.add_argument('--checkpoint')
     p.add_argument('--stage',choices=['frontend','backend'],default='frontend');p.add_argument('--max-updates',type=int)
     p.add_argument('--compile-backend',choices=['inductor','eager']);p.add_argument('--device',default='cuda');p.add_argument('--ticks',type=int);p.add_argument('--closed-loop',action='store_true')
-    p.add_argument('--full-episode',action='store_true');p.add_argument('--evaluation-cohort',choices=['all','train','development'],default='all')
+    p.add_argument('--full-episode',action='store_true');p.add_argument('--evaluation-cohort',choices=['all','train','development','expanded'],default='all')
     p.add_argument('--num-envs',type=int,default=1);p.add_argument('--evaluation-output');p.add_argument('--backend-checkpoint');p.add_argument('--frontend-only',action='store_true')
     p.add_argument('--metrics-output',help='Compact offline validation receipt under outputs/')
     a=p.parse_args(argv)
     if a.metrics_output and (a.operation!='evaluate' or a.full_episode or a.closed_loop):p.error('--metrics-output is for offline evaluate only')
     c=load_config(a.config or f'configs/{a.method}.json')
     if c['method']!=a.method:p.error('Config/method mismatch')
+    from visuotactile.research_control import require_method_enabled
+    require_method_enabled(a.method)
     if a.compile_backend:c['compile_backend']=a.compile_backend
     if a.operation=='prepare':
         result=prepare_backend(c,a.device) if a.stage=='backend' else prepare(c)

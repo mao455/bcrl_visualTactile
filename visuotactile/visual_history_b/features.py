@@ -20,7 +20,7 @@ def load_or_build(trajectory,directory,device='cuda',*,dino=None,limit=None):
     key['ticks']=n
     filename=path(directory)/(hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()+'.pt')
     if filename.exists():
-        result=torch.load(filename,map_location='cpu',weights_only=False)
+        result=torch.load(filename,map_location='cpu',weights_only=False,mmap=True)
         if result['identity']!=key:raise ValueError('Stale feature cache')
         return result['features']
     if dino is None:

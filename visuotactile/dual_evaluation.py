@@ -17,6 +17,14 @@ OPENED = {'train': tuple(range(28817000, 28817004)),
 
 
 def specifications(cohort='all'):
+    if cohort=='expanded':
+        plan=json.loads(path('configs/matched_ab_research.json').read_text())
+        from .dual_data import Pool
+        pool=Pool();families={str(e['family']) for e in pool.manifest['entries'].values()}
+        seeds=plan['development_seeds']
+        if len(seeds)!=len(set(seeds)) or set(seeds)&set(plan['sealed_seeds']):raise ValueError('Development identity collision')
+        if any(any(f.endswith('_'+str(seed)) for f in families) for seed in seeds):raise ValueError('Development/training family leakage')
+        return [dict(identity=f'{group}_{seed}',cohort=group,seed=seed,event_seed=seed+100000) for group,items in [('train',plan['train_seeds']),('development',seeds)] for seed in items]
     if cohort not in ('all', *OPENED):
         raise ValueError('Only fixed already-opened train/development cohorts')
     return [dict(identity=f'{group}_{seed}', cohort=group, seed=seed,
@@ -26,6 +34,7 @@ def specifications(cohort='all'):
 
 
 def failure_stage(metrics):
+    if metrics.get('technical_unknown'):return 'technical_unknown'
     if metrics.get('strict_success'): return 'success'
     if not metrics.get('legal', True): return 'illegal_initialization'
     if not metrics['held12']: return 'before_stable_grasp'
@@ -127,7 +136,8 @@ def summarize(rows):
         names = ('held12', 'held_near_hole60', 'first_native15mm_gate',
                  'native_cumulative10_first_subgoal', 'strict_success')
         output[cohort] = dict(attempts=len(values), legal=len(legal),
-            illegal=sum(not r.get('legal', False) for r in values),
+            illegal=sum(r.get('legal') is False for r in values),
+            technical_unknown=sum(bool(r.get('technical_unknown')) for r in values),
             counts={k: sum(bool(r.get(k)) for r in legal) for k in names},
             rates_all_attempts={k: sum(bool(r.get(k)) for r in legal)/len(values) for k in names},
             rates_legal={k: sum(bool(r.get(k)) for r in legal)/len(legal) if legal else None for k in names},
@@ -188,12 +198,14 @@ def full_evaluation(c, *, checkpoint=None, backend_checkpoint=None, device='cuda
     frontend = path(checkpoint or str(path(c['output'])/'frontend.pt'))
     registration = dict(version=VERSION,method=c['method'],specifications=specs,
         frontend_sha256=sha256(frontend),frontend_only=bool(frontend_only),num_envs=num_envs,
-        selection='fixed epochs; outcomes never select alternate weights',
+        selection='registered stage epochs; strict native success primary, stage counts tie breakers; fixed final retained',
         control_hz=60,physics_hz=120,
         rng='native batched event stream; fixed lane count/order, no bitwise serial-batch equivalence claim',
         stage_rule='historical held12/keypoint60/keypoint15/native first subgoal; strict success native max_successes')
-    if c['method']=='visual_history_b' and not frontend_only:
+    if c['method'] in ('visual_history_a','visual_history_b') and not frontend_only:
         registration['backend_sha256']=sha256(backend_checkpoint or str(path(c['output'])/'backend.pt'))
+    if (output/'registration.json').exists() and json.loads((output/'registration.json').read_text())!=registration:
+        raise ValueError('Resumed evaluation registration differs')
     atomic_json(output/'registration.json',registration)
     from isaaclab.app import AppLauncher
     app=AppLauncher(headless=True,enable_cameras=True,device='cpu',fast_shutdown=False,
@@ -214,35 +226,52 @@ def full_evaluation(c, *, checkpoint=None, backend_checkpoint=None, device='cuda
     rows=[]
     def completed(row):
         if row.get('padding'): return
+        if any(r['identity']==row['identity'] for r in rows):raise ValueError('Duplicate completed evaluation identity')
         rows.append(row)
         atomic_json(output/'progress.json',dict(completed=len(rows),registered=len(specs),summary=summarize(rows)))
         atomic_json(output/(row['identity']+'.json'),row)
         print(json.dumps(dict(event='evaluation_episode',**row)),flush=True)
-    for start in range(0,len(specs),lanes):
-        batch=[dict(v) for v in specs[start:start+lanes]]
-        actual=len(batch)
-        while len(batch)<lanes: batch.append(dict(batch[-1],padding=True))
-        for lane,spec in enumerate(batch):
-            env._direct_lane_reset_configurations[lane]=reset_configuration(domain,spec['seed'],.1)
-        env.action_control_mode='native_command_clipped_pre_delay';env.reset(seed=batch[0]['event_seed'])
-        env.action_control_mode='absolute_joint_position_target_rad'
-        metadata=env.research_metadata();metadata['config']=env.cfg.to_dict()
-        controller=SensorController(c,metadata,checkpoint=frontend,device=device,
-            backend_checkpoint=backend_checkpoint,feedback=not frontend_only)
-        invalid=[]
-        for lane,spec in enumerate(batch):
-            admission=clearance(env,lane=lane)
-            if not admission['legal']:
-                invalid.append(lane)
-                if lane<actual: completed(dict(spec,legal=False,software_complete=True,strict_success=False,
-                    failure_stage='illegal_initialization',admission=dict(version=admission['version'],minimum_gap_m=admission['minimum_gap_m'])))
-        # Illegal lanes are held at reset targets and receive no policy action.
-        # Filtered run keeps original batch indexing in the simulator.
-        valid_specs=[dict(s,padding=True) if i in invalid else s for i,s in enumerate(batch)]
-        if invalid:
-            selected=[i for i in range(lanes) if i not in invalid]
-            if selected: run_native_batch(env,controller,valid_specs,lease=lease,on_episode=completed,active=selected)
-        else: run_native_batch(env,controller,batch,lease=lease,on_episode=completed)
+    try:
+        for start in range(0,len(specs),lanes):
+            batch=[dict(v) for v in specs[start:start+lanes]]
+            reused=[]
+            for lane,spec in enumerate(batch):
+                existing=output/(spec['identity']+'.json')
+                if existing.exists():
+                    saved=json.loads(existing.read_text())
+                    if saved.get('software_complete'):
+                        if any(saved.get(k)!=v for k,v in spec.items()):raise ValueError('Resumed case identity changed')
+                        rows.append(saved);reused.append(lane)
+            if len(reused)==len(batch):continue
+            actual=len(batch)
+            while len(batch)<lanes: batch.append(dict(batch[-1],padding=True))
+            for lane,spec in enumerate(batch):
+                env._direct_lane_reset_configurations[lane]=reset_configuration(domain,spec['seed'],.1)
+            env.action_control_mode='native_command_clipped_pre_delay';env.reset(seed=batch[0]['event_seed'])
+            env.action_control_mode='absolute_joint_position_target_rad'
+            metadata=env.research_metadata();metadata['config']=env.cfg.to_dict()
+            controller=SensorController(c,metadata,checkpoint=frontend,device=device,
+                backend_checkpoint=backend_checkpoint,feedback=not frontend_only)
+            invalid=list(reused)
+            for lane,spec in enumerate(batch):
+                if lane in reused:continue
+                admission=clearance(env,lane=lane)
+                if not admission['legal']:
+                    invalid.append(lane)
+                    if lane<actual: completed(dict(spec,legal=False,software_complete=True,strict_success=False,
+                        failure_stage='illegal_initialization',admission=dict(version=admission['version'],minimum_gap_m=admission['minimum_gap_m'])))
+            # Illegal lanes are held at reset targets and receive no policy action.
+            # Filtered run keeps original batch indexing in the simulator.
+            valid_specs=[dict(s,padding=True) if i in invalid else s for i,s in enumerate(batch)]
+            if invalid:
+                selected=[i for i in range(lanes) if i not in invalid]
+                if selected: run_native_batch(env,controller,valid_specs,lease=lease,on_episode=completed,active=selected)
+            else: run_native_batch(env,controller,batch,lease=lease,on_episode=completed)
+    except Exception as error:
+        completed_ids={r['identity'] for r in rows}
+        unknown=[dict(spec,legal=None,software_complete=False,technical_unknown=True,failure_stage='technical_unknown',error=repr(error)) for spec in specs if spec['identity'] not in completed_ids]
+        atomic_json(output/'technical_unknown.json',dict(attempt_utc=time.time(),rows=unknown,complete_native_episodes=False))
+        raise
     result=dict(software_complete=True,version=VERSION,method=c['method'],complete_native_episodes=True,
         frontend_only=frontend_only,registration=registration,episodes=rows,summary=summarize(rows),
         scope='fixed already-opened development; sealed final test untouched; no collection')
