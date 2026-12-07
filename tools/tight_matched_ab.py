@@ -53,6 +53,11 @@ class Owner:
     def update(self,**values):
         self.state.update(values,owner_pid=os.getpid(),utc=time.time());atomic_json(OUT/'status.json',self.state)
     def wait_resource(self):
+        policy=self.plan.get('external_gpu_policy','wait')
+        if policy not in ('wait','concurrent'):raise ValueError('Unknown external_gpu_policy')
+        if policy=='concurrent':
+            self.update(external=external_work(),resource_policy=policy)
+            return
         while True:
             active=external_work()
             if not active:break

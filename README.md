@@ -10,7 +10,7 @@ cd /home/CNS2025331827/docs/bc+rl_RSS
 .venv_isaacsim/bin/python -m tools.tight_matched_ab
 ```
 
-统一 owner 使用独占锁，检查遗留子进程，等待跨手抓取队列释放 GPU 后执行；不使用目标利用率 sleep。检查 `outputs/matched_ab_20261207/status.json` 获取实际任务、更新、耗时和训练阶段剩余时间。工程失败不会被记成物理失败或成功；修复后用同一命令恢复，已完成且身份一致的阶段跳过。完整训练、验证、扩大自主评估和一次共享 DAgger 均由该入口串联，B 基础权重不重训。
+统一 owner 使用独占锁，检查遗留子进程。按最新指令，`external_gpu_policy=concurrent` 允许与跨手测评共用 GPU，立即启动本项目任务，不修改跨手进程；不使用目标利用率 sleep。检查 `outputs/matched_ab_20261207/status.json` 获取实际任务、更新、耗时和训练阶段剩余时间。工程失败不会被记成物理失败或成功；修复后用同一命令恢复，已完成且身份一致的阶段跳过。完整训练、验证、扩大自主评估和一次共享 DAgger 均由该入口串联，B 基础权重不重训。
 
 手动 A 入口（不要与 owner 并发）：
 

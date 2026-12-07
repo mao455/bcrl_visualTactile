@@ -1,6 +1,7 @@
 """Exercise the actual owner subprocess lifecycle without using a GPU."""
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -85,3 +86,20 @@ def test_external_wait_holds_until_last_process_exits(owner,monkeypatch):
 
 def test_second_owner_cannot_overlap(owner):
     with pytest.raises(BlockingIOError):scheduler.Owner()
+
+
+def test_concurrent_policy_starts_child_with_external_worker(owner,monkeypatch):
+    owner.plan['external_gpu_policy']='concurrent'
+    external=[{'pid':123,'command':'cross-hand worker'}]
+    monkeypatch.setattr(scheduler,'external_work',lambda:external)
+    monkeypatch.setattr(scheduler,'gpu_snapshot',lambda:{'memory_mib':5000})
+    def forbidden_sleep(seconds):raise AssertionError('Concurrent policy must not wait')
+    monkeypatch.setattr(scheduler,'time',SimpleNamespace(time=scheduler.time.time,sleep=forbidden_sleep))
+    owner.run('concurrent_child','timeit',['-n','1','-r','1','pass'])
+    assert owner.state['resource_policy']=='concurrent'
+    assert owner.state['external']==external and owner.history[-1]['returncode']==0
+
+
+def test_unknown_resource_policy_fails_closed(owner):
+    owner.plan['external_gpu_policy']='typo'
+    with pytest.raises(ValueError,match='external_gpu_policy'):owner.wait_resource()
