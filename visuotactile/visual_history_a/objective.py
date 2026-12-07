@@ -1,7 +1,8 @@
 """Loss-only privileged after-transition context; never an observation input."""
-import hashlib,json,math
+import copy,hashlib,json,math
+from pathlib import Path
 import torch
-from ..dual_data import path
+from ..dual_data import ROOT,path
 from ..dual_temporal import action_windows
 from ..state_image_loss import GeometryObjective,PALM_LOSS_ID,geometry_loss_context
 from ..geometry_sampling import profile,_quotas
@@ -12,11 +13,32 @@ HAND=2.355370821894758e-6
 ACCEPTANCE='assets/calibrations/10ff0ce6d568176a2d2364645f90aa1eb11ef5cf81757b75ffc3fbf1e8d8a50e.json'
 LIVE='assets/calibrations/6a776b39519a508783e9920449a5b9bfd3b8ef9369773b5d9c4f026bb1b6ab38.json'
 
+
+def geometry_metadata(metadata,acceptance):
+    """Resolve historical asset locations without changing recorded provenance.
+
+    Only the exact accepted robot/object bytes may replace a historical path.
+    The collision loader separately verifies every mesh and cooked hull hash.
+    """
+    resolved=copy.deepcopy(metadata)
+    assets=resolved['config']['assets']
+    for key in ('robot_urdf','object_urdf'):
+        source=Path(assets[key]);candidate=path(source)
+        if 'assets' in source.parts:
+            local=(ROOT/Path(*source.parts[source.parts.index('assets'):])).resolve()
+            if local.is_relative_to((ROOT/'assets').resolve()) and local.is_file():candidate=local
+        digest=hashlib.sha256(candidate.read_bytes()).hexdigest()
+        if digest!=acceptance['asset_sha256'][key]:
+            raise ValueError(f'Geometry asset hash mismatch: {key}')
+        assets[key]=str(candidate)
+    return resolved
+
+
 class ReachedObjective:
     def __init__(self,metadata):
-        self.original=GeometryObjective(metadata,mode=PALM_LOSS_ID,commit=3)
         acceptance=json.loads(path(ACCEPTANCE).read_text())
         if acceptance['hand_geometry_weight']!=HAND:raise ValueError('Original calibrated coefficient changed')
+        self.original=GeometryObjective(geometry_metadata(metadata,acceptance),mode=PALM_LOSS_ID,commit=3)
         self.original.enable_hand_geometry(json.loads(path(LIVE).read_text())['inventory'],acceptance,
             loss_kind='hand_surface_soft_hinge_v1',penetration_tolerance_m=.001,contact_tolerance_m=.002)
         self.contexts={}
