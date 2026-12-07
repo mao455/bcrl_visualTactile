@@ -1,14 +1,34 @@
 """Singleton matched A/B experiment through exactly one shared DAgger round."""
-import argparse,fcntl,json,math,os,signal,subprocess,sys,time,shlex
+import argparse,fcntl,json,math,os,signal,subprocess,sys,time
 from pathlib import Path
 import torch
 from visuotactile.dual_data import ROOT,path,sha256,atomic_json,Pool
 from visuotactile.dual_training import load_config,identity
-from tools.tight_formal import process_identity,require_child_exited,checkpoint,verify_final_ema,gpu
+from tools.tight_formal import process_identity,require_child_exited,checkpoint,verify_final_ema,gpu as gpu_snapshot
 from tools.tight_ab_selection import verified_result,rank,paired
 
 OUT=ROOT/'outputs/matched_ab_20261207'
 METHODS=('visual_history_a','visual_history_b')
+
+def is_cross_hand_command(argv,cwd):
+    """Match the executed script, never a shell command or an output argument."""
+    if not argv:return False
+    script=argv[0]
+    if Path(script).name.startswith('python'):
+        index=1
+        while index<len(argv) and argv[index].startswith('-'):
+            option=argv[index]
+            if option in ('-c','-m','-'):return False
+            index+=2 if option in ('-W','-X') else 1
+        if index>=len(argv):return False
+        script=argv[index]
+    candidate=Path(script)
+    if not candidate.is_absolute():candidate=Path(cwd)/candidate
+    candidate=candidate.resolve()
+    roots=(ROOT.parent/'fingereye_transfer_fix_20261205',ROOT.parent/'grasp_small_obj/FingerEyeLab')
+    return candidate.name in {'priority_queue.py','run_grasp.py','sim_backend.py'} and any(
+        candidate.is_relative_to(root) for root in roots)
+
 
 def external_work():
     active=[]
@@ -16,8 +36,9 @@ def external_work():
         if not proc.name.isdigit():continue
         live=process_identity(int(proc.name))
         if not live:continue
-        args=shlex.split(live['command'])
-        if len(args)>1 and ((args[1].endswith('/priority_queue.py') and 'fingereye_transfer_fix_20261205/' in args[1]) or (args[1].endswith('/sim_backend.py') and 'grasp_small_obj/FingerEyeLab/' in args[1])):active.append(live)
+        try:args=[os.fsdecode(v) for v in (proc/'cmdline').read_bytes().split(b'\0') if v]
+        except (FileNotFoundError,ProcessLookupError,PermissionError):continue
+        if is_cross_hand_command(args,live['cwd']):active.append(live)
     return active
 
 class Owner:
@@ -32,8 +53,10 @@ class Owner:
     def update(self,**values):
         self.state.update(values,owner_pid=os.getpid(),utc=time.time());atomic_json(OUT/'status.json',self.state)
     def wait_resource(self):
-        while external_work():
-            self.update(state='waiting_external_cross_hand',external=external_work(),child_pid=None)
+        while True:
+            active=external_work()
+            if not active:break
+            self.update(state='waiting_external_cross_hand',external=active,child_pid=None)
             time.sleep(30)
         self.update(external=[])
     def run(self,name,module,args,*,gpu=True,progress=None):
@@ -55,16 +78,17 @@ class Owner:
             with log.open('a') as stream:
                 child=subprocess.Popen([sys.executable,'-m',module,*args],cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
                 self.child=child;live=process_identity(child.pid)
-                self.update(state='running',task=name,child_pid=child.pid,child_start_tick=live['start_tick'],started=started,log=str(log.relative_to(ROOT)),attempt=attempt)
-                while child.poll() is None:
+                self.update(state='running',task=name,child_pid=child.pid,child_start_tick=live['start_tick'] if live else None,started=started,log=str(log.relative_to(ROOT)),attempt=attempt,error=None,progress={})
+                while True:
                     try:child.wait(timeout=30)
                     except subprocess.TimeoutExpired:pass
                     value={}
                     if progress and path(progress).exists():
                         value=json.loads(path(progress).read_text())
                         value['estimated_remaining_seconds']=value.get('step_seconds',0)*value.get('remaining_updates',0)
-                    self.update(elapsed_seconds=time.time()-started,progress=value,gpu=gpu())
-            self.child=None;self.update(child_pid=None,child_start_tick=None,returncode=child.returncode)
+                    self.update(elapsed_seconds=time.time()-started,progress=value,gpu=gpu_snapshot())
+                    if child.poll() is not None:break
+            self.child=None;self.update(state='stage_complete' if child.returncode==0 else 'engineering_failure',child_pid=None,child_start_tick=None,returncode=child.returncode)
             self.history.append(dict(task=name,started=started,ended=time.time(),seconds=time.time()-started,
                 returncode=child.returncode,log=str(log.relative_to(ROOT)),module=module,args=list(map(str,args))))
             atomic_json(OUT/'stages.json',self.history)
