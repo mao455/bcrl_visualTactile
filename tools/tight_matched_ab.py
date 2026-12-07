@@ -28,6 +28,7 @@ class Owner:
             previous=json.loads((OUT/'status.json').read_text());live=process_identity(previous.get('child_pid')) if previous.get('child_pid') else None
             if live and live['start_tick']==previous.get('child_start_tick'):raise RuntimeError('Previous matched worker still alive; no duplicate owner')
         self.child=None;self.state={};self.plan=json.loads(path('configs/matched_ab_research.json').read_text())
+        self.history=json.loads((OUT/'stages.json').read_text()) if (OUT/'stages.json').exists() else []
     def update(self,**values):
         self.state.update(values,owner_pid=os.getpid(),utc=time.time());atomic_json(OUT/'status.json',self.state)
     def wait_resource(self):
@@ -64,6 +65,9 @@ class Owner:
                         value['estimated_remaining_seconds']=value.get('step_seconds',0)*value.get('remaining_updates',0)
                     self.update(elapsed_seconds=time.time()-started,progress=value,gpu=gpu())
             self.child=None;self.update(child_pid=None,child_start_tick=None,returncode=child.returncode)
+            self.history.append(dict(task=name,started=started,ended=time.time(),seconds=time.time()-started,
+                returncode=child.returncode,log=str(log.relative_to(ROOT)),module=module,args=list(map(str,args))))
+            atomic_json(OUT/'stages.json',self.history)
             if child.returncode==0:return
             tail=log.read_text()[-10000:]
             self.update(state='engineering_failure',error=tail[-3000:])
@@ -142,8 +146,12 @@ class Owner:
         from visuotactile.shared_dagger import supplement_config
         manifest='data/dagger_shared01/shared/manifest.json'
         aggregate_shared(capture,manifest);merged=Pool(manifest).manifest
-        if len(merged['splits']['train'])==125:
-            raise RuntimeError('No legal new expert suffixes in the single authorized round; no invented labels or second round')
+        original_count=len(Pool().ids('train'))
+        added_histories=len(merged['splits']['train'])-original_count
+        if not added_histories:
+            atomic_json(OUT/'empty_shared_round.json',dict(admitted_new_histories=0,
+                action='same predeclared matched continuation budget on original pool; no invented labels or second round',
+                limitation='No DAgger data benefit can be claimed without admitted corrective data'))
         supplements={m:supplement_config(m,selected[m],manifest,epochs=self.plan['supplement_frontend_epochs'],backend_epochs=self.plan['supplement_backend_epochs']) for m in METHODS}
         for method,file in supplements.items():
             self.train_to(file,'frontend',8);self.command(file,'prepare','backend')
@@ -156,10 +164,14 @@ class Owner:
             comparisons[method+'_dagger_effect']=paired(values[method+'_base'],values[method+'_dagger'])
         comparisons['base_A_vs_B']=paired(values[METHODS[0]+'_base'],values[METHODS[1]+'_base'])
         comparisons['dagger_A_vs_B']=paired(values[METHODS[0]+'_dagger'],values[METHODS[1]+'_dagger'])
-        result=dict(comparisons=comparisons,selected=selected,summaries={k:v['summary'] for k,v in values.items()},shared_pool_histories=len(merged['splits']['train']),sealed_test_opened=False)
+        result=dict(comparisons=comparisons,selected=selected,summaries={k:v['summary'] for k,v in values.items()},shared_pool_histories=len(merged['splits']['train']),admitted_new_histories=added_histories,sealed_test_opened=False)
         atomic_json(OUT/'final_result.json',result)
-        (OUT/'report.md').write_text('# 匹配A/B与一次共享DAgger\n\n所有结果是开发集，封存终测未打开。\n\n'+json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+        from tools.tight_matched_finalize import finalize
+        self.update(state='finalizing',task='verify_cleanup_commit',child_pid=None)
+        finalize(supplements,self.history)
         self.update(state='complete',task=None,child_pid=None,all_own_workers_exited=True)
+        from tools.tight_matched_report import write_report
+        write_report()
 
 def main():
     owner=Owner()

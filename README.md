@@ -80,15 +80,7 @@ RGB `[2,3,3,252,448]` 等比缩至224×126，上下各补49；慢输入为 r−1
 
 这是 FP 的任务移植，不是最佳 VRR 或原论文插孔实验复现。原10Hz改60Hz，同 token 数的物理跨度缩为六分之一；相机、手、命令语义、缺失/接管掩码、letterbox 均不同。保留公开旋转/色彩增强；旋转 expand 后缩回，避免裁掉侧面。作者实机额外跳两拍未照搬。
 
-```bash
-# 项目根下准备、正式训练、恢复、离线验证
-.venv_isaacsim/bin/python -m tools.tight_project prepare --method implicitrdp_fp
-.venv_isaacsim/bin/python -m tools.tight_project train --method implicitrdp_fp
-.venv_isaacsim/bin/python -m tools.tight_project train --method implicitrdp_fp --resume outputs/implicitrdp_fp/frontend.pt
-.venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp
-# 已打开开发初态上的有限接线检查，不统计成功率
-.venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp --closed-loop --ticks 8
-```
+FP 本轮已取消；这里仅保留实现与移植差异说明，不再提供本轮启动、恢复或评估操作。
 
 ## visual_history_b
 
@@ -121,7 +113,6 @@ B标签始终为实际 `u_expert[t+i]`。设源拍s在合法窗口出现次数�
 
 ```bash
 OMP_NUM_THREADS=2 .venv_isaacsim/bin/python -m pytest -q tests/test_dual_contracts.py tests/test_geometry_sampling.py tests/test_fresh_geometry_supervision.py tests/test_position_control.py tests/test_trajectory_batch.py tests/test_continuous_vision.py tests/test_offline_planning.py
-.venv_isaacsim/bin/python -m tools.tight_dual_acceptance --config configs/implicitrdp_fp_smoke.json --ticks 72
 .venv_isaacsim/bin/python -m tools.tight_dual_acceptance --config configs/visual_history_b_smoke.json --ticks 96
 ```
 
