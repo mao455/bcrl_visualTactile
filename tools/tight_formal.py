@@ -1,10 +1,11 @@
 """Durable, sequential formal training and fixed complete development evaluations."""
-import argparse,fcntl,json,math,os,signal,subprocess,sys,time
+import argparse,fcntl,json,math,os,re,shlex,signal,subprocess,sys,time
 from pathlib import Path
 import torch
 from visuotactile.dual_data import ROOT,path,atomic_json,Pool
 from visuotactile.dual_training import load_config,identity
 from tools.tight_formal_report import evaluation_summary, milestone_metadata
+from visuotactile.formal_runtime import PacingController
 
 
 class InfrastructureFailure(RuntimeError):pass
@@ -73,25 +74,67 @@ def gpu():
     except Exception as e:return dict(error=str(e))
 
 
+def adoption_spec(status):
+    """Adopt only the exact still-running project learner recorded by the old owner."""
+    match=re.fullmatch(r'(implicitrdp_fp|visual_history_b)_(frontend|backend)_train_to_(\d+)',status.get('task',''))
+    if not match:raise ValueError('Only a registered training stage can be adopted')
+    live=process_identity(status.get('child_pid'))
+    if not live or live['start_tick']!=status.get('child_start_tick') or live['cwd']!=str(ROOT):
+        raise ValueError('Adoption child identity changed')
+    args=shlex.split(live['command'])
+    method,stage,epoch=match.groups()
+    expected=['-m','tools.tight_project','train','--method',method,'--stage',stage]
+    if args[1:8]!=expected or '--max-updates' not in args:
+        raise ValueError('Adoption command differs from registered training task')
+    return method,stage,int(epoch),live
+
+
+def verify_adopted_completion(c,stage,epoch,steps):
+    state=checkpoint(c,stage)
+    required=epoch*steps
+    if state['updates']<required:return False
+    weight=milestone_metadata(path(c['output'])/f'{stage}_epoch_{epoch:04d}.pt')
+    if not weight or weight['epoch']!=epoch or weight['updates']!=required:
+        raise ValueError('Adopted child lacks the exact durable target milestone')
+    if weight['identity']!=identity(c,stage) and stage!='backend':
+        raise ValueError('Adopted milestone identity mismatch')
+    if stage=='backend':
+        from visuotactile.dual_data import sha256
+        if weight['identity']!=dict(identity(c,stage),frontend_sha256=sha256(path(c['output'])/'frontend.pt')):
+            raise ValueError('Adopted backend frontend binding mismatch')
+    return True
+
+
 class Owner:
-    def __init__(self,root):
+    def __init__(self,root,adopt_running=False):
         self.root=path(root);self.root.mkdir(parents=True,exist_ok=True)
         self.lock=(self.root/'owner.lock').open('a+');fcntl.flock(self.lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if (self.root/'status.json').exists():require_child_exited(json.loads((self.root/'status.json').read_text()))
+        self.adoption=None
+        if (self.root/'status.json').exists():
+            previous_status=json.loads((self.root/'status.json').read_text())
+            if adopt_running:
+                adoption_spec(previous_status);self.adoption=previous_status
+            else:require_child_exited(previous_status)
+        elif adopt_running:raise ValueError('No recorded child to adopt')
         self.lock.seek(0);self.lock.truncate()
         self.lock.write(str(os.getpid()));self.lock.flush();self.status={};self.history=json.loads((self.root/'stages.json').read_text()) if (self.root/'stages.json').exists() else []
     def update(self,**kwargs):
         self.status.update(kwargs,owner_pid=os.getpid(),utc=time.time());atomic_json(self.root/'status.json',self.status)
     def run(self,name,args,c,stage,*,training=False):
         env=dict(os.environ,OMP_NUM_THREADS='2',MKL_NUM_THREADS='2',PYTHONUNBUFFERED='1',CUBLAS_WORKSPACE_CONFIG=':4096:8');log=self.root/(name+'.log')
-        started=time.time();previous=None;rate=None;idle=0.;progress_file=path(c['output'])/('backend_progress.json' if stage=='backend' else 'progress.json')
+        started=time.time();previous=None;rate=None;controller=PacingController();last_publish=0.;progress_file=path(c['output'])/('backend_progress.json' if stage=='backend' else 'progress.json')
         with log.open('a') as stream:
             child=subprocess.Popen([sys.executable,'-m','tools.tight_project',*args],cwd=ROOT,env=env,stdout=stream,stderr=subprocess.STDOUT,start_new_session=True)
             self.child=child
             child_identity=process_identity(child.pid)
             self.update(state='running',task=name,child_pid=child.pid,child_start_tick=child_identity['start_tick'] if child_identity else None,log=str(log.relative_to(ROOT)),started=started,progress={})
             while child.poll() is None:
-                info=gpu();progress={}
+                info=gpu();controller.observe(info.get('utilization_percent'));progress={}
+                if time.time()-last_publish<30:
+                    try:child.wait(timeout=1)
+                    except subprocess.TimeoutExpired:pass
+                    continue
+                last_publish=time.time()
                 if training and progress_file.exists():
                     progress=json.loads(progress_file.read_text())
                     if progress.get('utc',0)<started:
@@ -102,13 +145,12 @@ class Owner:
                         measured=(now-previous[0])/(progress['updates']-previous[1]);rate=measured if rate is None else .25*measured+.75*rate
                     previous=(now,progress['updates']) if progress.get('updates') else None
                     progress['approximate_remaining_stage_seconds']=(rate or speed)*progress.get('remaining_updates',0)
-                    utilization=info.get('utilization_percent',65)
-                    if utilization>70:idle=min(2.,idle+.08)
-                    elif utilization<60:idle=max(0.,idle-.08)
-                    atomic_json(path(c['output'])/'resource_target.json',dict(idle_ratio=idle,target_utilization=[60,70],utc=now))
+                    pacing=controller.update(now)
+                    atomic_json(path(c['output'])/'resource_target.json',pacing)
+                    info['rolling_utilization_percent']=pacing['mean_utilization']
                 self.update(gpu=info,progress=progress,elapsed_seconds=time.time()-started)
                 with (self.root/'resources.jsonl').open('a') as f:f.write(json.dumps(dict(utc=time.time(),task=name,**info))+'\n')
-                try:child.wait(timeout=30)
+                try:child.wait(timeout=1)
                 except subprocess.TimeoutExpired:pass
         result=dict(task=name,returncode=child.returncode,seconds=time.time()-started,log=str(log.relative_to(ROOT)))
         self.history.append(result);atomic_json(self.root/'stages.json',self.history)
@@ -120,6 +162,46 @@ class Owner:
             raise error(f'{name} exited {child.returncode}: {text[-2000:]}')
         self.child=None
         self.update(state='stage_complete',child_pid=None,child_start_tick=None)
+    def adopt_training(self):
+        status=self.adoption
+        if status is None:return
+        method,stage,epoch,live=adoption_spec(status)
+        c=load_config(f'configs/{method}.json');pool=Pool(c['manifest'])
+        n=len(pool.ids('train')) if method=='visual_history_b' else sum(int(pool.records[i]['supervision_mask'].sum()) for i in pool.ids('train'))
+        steps=n if stage=='backend' else math.ceil(n/c['effective_batch'])
+        self.adopted=live;self.status=dict(status)
+        self.update(state='running',adopted=True,previous_owner_pid=status.get('owner_pid'),adopted_utc=time.time())
+        controller=PacingController();last_publish=0.;previous=None;rate=None
+        progress_file=path(c['output'])/('backend_progress.json' if stage=='backend' else 'progress.json')
+        # New pacing begins immediately without touching the learner or its RNG.
+        atomic_json(path(c['output'])/'resource_target.json',controller.update(time.time()))
+        while True:
+            current=process_identity(live['pid'])
+            if not current or current['start_tick']!=live['start_tick']:break
+            if current['cwd']!=live['cwd'] or current['command']!=live['command']:
+                raise ValueError('Adopted process changed command or workspace')
+            info=gpu();controller.observe(info.get('utilization_percent'));now=time.time()
+            if now-last_publish>=30:
+                progress=json.loads(progress_file.read_text()) if progress_file.exists() else {}
+                if previous and progress.get('updates',0)>previous[1]:
+                    measured=(now-previous[0])/(progress['updates']-previous[1]);rate=measured if rate is None else .25*measured+.75*rate
+                previous=(now,progress['updates']) if progress.get('updates') else None
+                if rate is not None:progress['approximate_remaining_stage_seconds']=rate*progress.get('remaining_updates',0)
+                pacing=controller.update(now);atomic_json(path(c['output'])/'resource_target.json',pacing)
+                info['rolling_utilization_percent']=pacing['mean_utilization']
+                self.update(gpu=info,progress=progress,elapsed_seconds=now-status['started'])
+                with (self.root/'resources.jsonl').open('a') as f:f.write(json.dumps(dict(utc=now,task=status['task'],**info))+'\n')
+                last_publish=now
+            time.sleep(1)
+        verified=verify_adopted_completion(c,stage,epoch,steps)
+        result=dict(task=status['task'],returncode=None,adopted=True,durable_completion_verified=verified,
+                    seconds=time.time()-status['started'],log=status.get('log'))
+        self.history.append(result);atomic_json(self.root/'stages.json',self.history)
+        self.adopted=None;self.adoption=None
+        self.update(state='stage_complete' if verified else 'interrupted_resume_required',child_pid=None,child_start_tick=None)
+        # An unknown process exit is never labelled exit-code 0. If it stopped
+        # early, the ordinary strict checkpoint resume below completes the stage.
+
     def evaluate(self,c,stage,epoch):
         method=c['method'];out=path(c['output'])/f'evaluations/{stage}_epoch_{epoch:04d}'
         front=path(c['output'])/(f'frontend_epoch_{epoch:04d}.pt' if stage=='frontend' else 'frontend.pt')
@@ -189,13 +271,14 @@ class Owner:
 
 
 def main():
-    parser=argparse.ArgumentParser(__doc__);parser.add_argument('--output',default='outputs/formal_20261206');parser.add_argument('--method',choices=['all','visual_history_b','implicitrdp_fp'],default='all');a=parser.parse_args()
-    owner=Owner(a.output)
+    parser=argparse.ArgumentParser(__doc__);parser.add_argument('--output',default='outputs/formal_20261206');parser.add_argument('--method',choices=['all','visual_history_b','implicitrdp_fp'],default='all');parser.add_argument('--adopt-running',action='store_true');a=parser.parse_args()
+    owner=Owner(a.output,adopt_running=a.adopt_running)
     failures={}
     def interrupted(signum,frame):
         raise InterruptedError(f'Owner received signal {signum}')
     signal.signal(signal.SIGTERM,interrupted)
     try:
+        owner.adopt_training()
         for method in ['visual_history_b','implicitrdp_fp']:
             if a.method not in ('all',method):continue
             try:
@@ -219,6 +302,7 @@ def main():
             try:child.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 os.killpg(child.pid,signal.SIGKILL);child.wait()
-        owner.update(state='engineering_failure',child_pid=None,error=repr(e));raise
+        adopted=getattr(owner,'adopted',None)
+        owner.update(state='engineering_failure',child_pid=adopted['pid'] if adopted else None,error=repr(e));raise
 
 if __name__=='__main__':main()

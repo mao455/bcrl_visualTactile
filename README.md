@@ -1,6 +1,6 @@
 # Tight-Insertion 双线工程
 
-本仓库是 [Play2Perfect](https://github.com/kushal2000/play2perfect) 的研究分支，当前入口用于 KUKA 7 + SHARPA 22 的 Tight-Insertion。环境、120 Hz 物理、60 Hz 控制、原生增益、限位、速度限制和评分保持原接口。安装参见 [Isaac Sim / Isaac Lab](docs/isaacsim_installation.md)，本机使用 Python 3.11 的 `.venv_isaacsim/bin/python`。其他机器人代码保留，本轮不启动 PPO、DAgger、采集或封存终测。
+本仓库是 [Play2Perfect](https://github.com/kushal2000/play2perfect) 的研究分支，当前入口用于 KUKA 7 + SHARPA 22 的 Tight-Insertion。环境、120 Hz 物理、60 Hz 控制、原生增益、限位、速度限制和评分保持原接口。安装参见 [Isaac Sim / Isaac Lab](docs/isaacsim_installation.md)，本机使用 Python 3.11 的 `.venv_isaacsim/bin/python`。其他机器人代码保留。当前已授权双线正式训练、完整开发评估，以及两条原正式程序结束后各一轮 DAgger；PPO 和封存终测不启动。
 
 两种方法独立建模、训练、归一化和缓存，共用原始传感器读取与实际位置执行接口。所有新数据路径相对项目根解析；运行输出仅写入 `outputs/`。旧学生权重已删除，不能再原样回放旧学生。正式训练须从头开始；烟测权重不作为正式初始化。
 
@@ -106,6 +106,8 @@ OMP_NUM_THREADS=2 CUBLAS_WORKSPACE_CONFIG=:4096:8 .venv_isaacsim/bin/python -m t
 .venv_isaacsim/bin/python -m tools.tight_project evaluate --method implicitrdp_fp --full-episode --num-envs 2 --evaluation-output outputs/implicitrdp_fp/evaluation_manual
 .venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_b --full-episode --num-envs 2 --evaluation-output outputs/visual_history_b/evaluation_manual
 ```
+
+2026-12-07 运行利用率目标按最新授权改为约90%（87–93%区间），由独立的 `configs/formal_runtime.json` 控制。调度器每秒采样、每30秒按滚动均值调整等待；不改学习配置、有效batch、模型、采样或优化器数学。若旧调度器退出但原训练子进程仍存活，可用 `--adopt-running` 校验PID、启动时刻、项目目录和命令后接管监控；不重启该训练进程。接管后的进程退出码未知，必须以严格身份匹配的持久化断点和目标里程碑核验完成。
 
 完整评估使用固定已打开的4个训练初态和8个开发初态，直到原生成功、物理失败或原生超时；`--full-episode`拒绝`--ticks`。B前端阶段另加`--frontend-only`，正式完整策略必须有匹配反馈权重。报告原生严格成功、held12、60mm、15mm、首子目标、阶段失败、首次偏离筛查、执行时延及训练/开发差异。偏离筛查仅诊断，不调用教师。
 
