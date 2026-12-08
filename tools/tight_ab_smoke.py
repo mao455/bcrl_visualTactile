@@ -12,7 +12,7 @@ def main():
     p=argparse.ArgumentParser();p.add_argument('--device',default='cpu');args=p.parse_args();torch.set_num_threads(2)
     c=load_config('configs/visual_history_a.json');pool=Pool();tr=pool.trajectory(pool.ids('train')[0]);d=move(tr.data,args.device)
     features=move(load_or_build(tr,Path(c['feature_directory']),args.device),args.device)
-    model=make_model(c).to(args.device);opt=model.optimizer();objective=ReachedObjective(tr.metadata)
+    model=make_model(c).to(args.device);opt=model.optimizer();objective=ReachedObjective(tr.metadata,c.get("loss"))
     a,w,_=overlap_weights(tr.data,12);context=objective.visit(tr,a,w,seed=c['seed'],epoch=0,visit=0)
     # One real contact anchor, history includes every preceding arrived frame.
     phase=context['context']['stage'];idx=int((phase[a]==1).nonzero()[0])

@@ -92,15 +92,31 @@ class SensorController:
                     requested=self.backend.compose_chain(nominal[None,None],raw,None,self.limits,previous=previous[None,None])['u_pre'][0,0]
                 state['previous_nominal']=nominal
             command=project_processed_position_targets(requested,previous,self.limits,REACHABLE_POSITION_EXECUTION)
-            state['pending']=(requested.clone(),p['time_s'].clone());state['next_tick']+=1
+            # History records the request sent to the environment, never the
+            # unbounded residual proposal before the reachable-set projection.
+            state['execution_diagnostics']=dict(proposal=requested.detach().clone(),submitted=command.detach().clone())
+            state['pending']=(command.detach().clone(),p['time_s'].clone());state['next_tick']+=1
             commands[lane]=command.to(commands.device)
         return commands
 
     def observe_execution(self,transition,active=None):
         active=list(self.lanes) if active is None else active
+        updates={}
         for lane in active:
-            s=self.lanes[lane];request,stamp=s.pop('pending')
-            s['previous']=(request,transition['target_after_rad'][lane].to(self.device),stamp)
+            s=self.lanes[lane];request,stamp=s['pending']
+            # A takeover can replace the command at the environment boundary.
+            if transition.get('position_requested_rad') is not None:
+                request=transition['position_requested_rad'][lane].detach().to(self.device).clone()
+            applied=transition['target_after_rad'][lane].detach().to(self.device).clone()
+            if request.shape!=(29,) or applied.shape!=(29,) or not torch.isfinite(request).all() or not torch.isfinite(applied).all():
+                raise ValueError('Invalid native execution receipt')
+            updates[lane]=(request,applied,stamp)
+        # Validate every active lane before consuming any pending command.
+        for lane,value in updates.items():
+            self.lanes[lane].pop('pending')
+            self.lanes[lane]['previous']=value
+            self.lanes[lane]['execution_diagnostics'].update(issued=value[0],applied=value[1])
+
 
 
 class _Lease:

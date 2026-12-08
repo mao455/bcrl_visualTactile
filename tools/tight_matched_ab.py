@@ -6,6 +6,7 @@ from visuotactile.dual_data import ROOT,path,sha256,atomic_json,Pool
 from visuotactile.dual_training import load_config,identity
 from tools.tight_formal import process_identity,require_child_exited,checkpoint,verify_final_ema,gpu as gpu_snapshot
 from tools.tight_ab_selection import verified_result,rank,paired
+from visuotactile.dual_runtime import CONTROLLER_RUNTIME,EVALUATION_DIRECTORY
 
 OUT=ROOT/'outputs/matched_ab_20261207'
 METHODS=('visual_history_a','visual_history_b')
@@ -120,26 +121,29 @@ class Owner:
         if state['updates']<epoch*steps:raise ValueError('Incomplete durable training stage')
         weight=path(c['output'])/f'{stage}_epoch_{epoch:04d}.pt'
         if not weight.exists():raise ValueError('Missing fixed milestone')
-    def evaluate(self,cfile,stage,epoch):
-        c=load_config(cfile);out=path(c['output'])/f'expanded/{stage}_epoch_{epoch:04d}'
+    def evaluate(self,cfile,stage,epoch,*,evaluation_root='expanded'):
+        c=load_config(cfile);out=path(c['output'])/f'{evaluation_root}/{stage}_epoch_{epoch:04d}'
         front=path(c['output'])/('frontend.pt' if stage=='backend' else f'frontend_epoch_{epoch:04d}.pt')
         back=path(c['output'])/f'backend_epoch_{epoch:04d}.pt' if stage=='backend' else None
         if not (out/'result.json').exists():
             args=['--full-episode','--evaluation-cohort','expanded','--num-envs',self.plan['evaluation_lanes'],'--evaluation-output',out,'--checkpoint',front]
             args+=['--backend-checkpoint',back] if back else ['--frontend-only']
-            self.command(cfile,'evaluate',stage,args,name=f"{Path(c['output']).name}_{stage}_expanded_{epoch:04d}")
+            self.command(cfile,'evaluate',stage,args,name=f"{Path(c['output']).name}_{stage}_{evaluation_root}_{epoch:04d}")
         if back:verified_result(out/'result.json',c['method'],front,back)
         metrics=out/'offline.json'
         if not metrics.exists():self.command(cfile,'evaluate',stage,['--checkpoint',back or front,'--metrics-output',metrics],name=f"{Path(c['output']).name}_{stage}_offline_{epoch:04d}")
         return str((out/'result.json').relative_to(ROOT))
-    def select(self,cfile):
+    def select(self,cfile,*,evaluation_root='expanded'):
         c=load_config(cfile);front=path(c['output'])/'frontend.pt';candidates=[]
         for epoch in self.plan['selection_epochs']:
-            file=path(c['output'])/f'expanded/backend_epoch_{epoch:04d}/result.json';back=path(c['output'])/f'backend_epoch_{epoch:04d}.pt'
+            file=path(c['output'])/f'{evaluation_root}/backend_epoch_{epoch:04d}/result.json';back=path(c['output'])/f'backend_epoch_{epoch:04d}.pt'
             result=verified_result(file,c['method'],front,back);candidates.append((rank(result,epoch),epoch,file,back))
         _,epoch,file,back=max(candidates)
         return dict(config=str(cfile),frontend=str(front.relative_to(ROOT)),frontend_sha256=sha256(front),backend=str(back.relative_to(ROOT)),backend_sha256=sha256(back),evaluation=str(file.relative_to(ROOT)),evaluation_sha256=sha256(file),selected_backend_epoch=epoch,selection_rule=self.plan['selection_rule'])
     def execute(self):
+        if (OUT/'issued_history_repair_hold.json').exists():
+            from tools.tight_issued_history_repair import execute_repair
+            return execute_repair(self)
         a='configs/visual_history_a.json';b='configs/visual_history_b.json'
         # CPU audit and actual one-update/reload gate precede any scientific run.
         if not (OUT/'audit.json').exists():

@@ -247,7 +247,7 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
                 geometry=None
                 if c['method']=='visual_history_a':
                     from .visual_history_a.objective import ReachedObjective,slice_context
-                    if not hasattr(model,'geometry_objective'):model.geometry_objective=ReachedObjective(tr.metadata)
+                    if not hasattr(model,'geometry_objective'):model.geometry_objective=ReachedObjective(tr.metadata,c.get('loss'))
                     geometry=model.geometry_objective.visit(tr,anchors,weights,seed=c['seed'],epoch=epoch,visit=epoch)
                     receipt=geometry['receipt'];chosen=geometry['selected'][:,0]
                     exposure[i]['geometry_selected'][anchors[chosen]]+=1

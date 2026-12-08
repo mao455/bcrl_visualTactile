@@ -28,7 +28,7 @@ def cleanup_logs(history):
     return removed
 
 
-def finalize(supplements,history):
+def finalize(supplements,history,*,evaluation_root='expanded'):
     result=json.loads((OUT/'final_result.json').read_text())
     if result.get('sealed_test_opened') is not False or set(supplements)!={'visual_history_a','visual_history_b'}:
         raise ValueError('Both completed matched branches required')
@@ -38,7 +38,7 @@ def finalize(supplements,history):
             state=checkpoint(c,stage)
             if state['epoch']!=epochs or state['position']!=0:raise ValueError('Supplement recovery is incomplete')
         for epoch in (10,30,60):
-            verified_result(directory/f'expanded/backend_epoch_{epoch:04d}/result.json',method,
+            verified_result(directory/f'{evaluation_root}/backend_epoch_{epoch:04d}/result.json',method,
                             directory/'frontend.pt',directory/f'backend_epoch_{epoch:04d}.pt')
     manifests={'data/current/manifest.json',*(load_config(f)['manifest'] for f in supplements.values())}
     retained={};seen={}

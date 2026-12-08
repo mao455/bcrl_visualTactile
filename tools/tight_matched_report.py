@@ -54,6 +54,8 @@ def training(root, directory, stage):
 
 
 def paired_change(before, after):
+    if before.get('registration',{}).get('controller_runtime','proposal_history_v1')!=after.get('registration',{}).get('controller_runtime','proposal_history_v1'):
+        raise ValueError('Cannot pair different controller runtimes in a learning curve')
     first = {r['identity']:r for r in before['episodes'] if r['cohort'] == 'development'}
     last = {r['identity']:r for r in after['episodes'] if r['cohort'] == 'development'}
     if first.keys() != last.keys(): raise ValueError('Different development cohorts cannot be paired')
@@ -72,23 +74,27 @@ def collect(root=ROOT):
         fp=read(root/DIRECTORY/'fp_retirement.json', {}),
         selection=read(root/DIRECTORY/'selection.json'),
         final=read(root/DIRECTORY/'final_result.json'),
+        repair=read(root/DIRECTORY/'issued_history_repair_plan.json'),
+        repaired_selection=read(root/DIRECTORY/'issued_history_repaired_selection.json'),
         sealed_test_opened=False)
     for method in ('visual_history_a', 'visual_history_b'):
         for extra in ('', '_dagger01'):
             name = method+extra; directory = Path('outputs')/name
             result['training'][name] = {s:training(root, directory, s) for s in ('frontend', 'backend')}
             # Historical 8-state results are labelled separately from the expanded comparison.
-            for kind in ('expanded', 'evaluations'):
+            for kind in ('expanded', 'evaluations', 'expanded_issued_v2'):
                 for file in sorted((root/directory/kind).glob('*/result.json')):
                     value = read(file)
                     if not value.get('software_complete') or not value.get('complete_native_episodes'): continue
                     key = '/'.join((name, kind, file.parent.name))
                     result['evaluations'][key] = dict(
                         path=str(file.relative_to(root)), frontend_only=value.get('frontend_only'),
+                        controller_runtime=value.get('registration',{}).get('controller_runtime','proposal_history_v1'),
+                        command_diagnostics={r['identity']:r.get('controller_commands') for r in value['episodes'] if r.get('controller_commands')},
                         cohorts={c:cohort_summary(value['episodes'], c) for c in ('train', 'development')},
                         offline=read(file.parent/'offline.json'))
     result['b30_vs_b60'] = {}
-    for kind in ('evaluations', 'expanded'):
+    for kind in ('evaluations', 'expanded', 'expanded_issued_v2'):
         directory = root/'outputs/visual_history_b'/kind
         before = read(directory/'backend_epoch_0030/result.json')
         after = read(directory/'backend_epoch_0060/result.json')
@@ -113,6 +119,8 @@ def render(value):
         'FP 已取消；A/B 共用架构，仅前端监督语义、对应损失和必要归一化不同。封存最终测试集未打开。', '',
         '| 模型 | 阶段 | 实际更新 / 预算 | 最近平均秒/更新 | 剩余训练计算小时 | 峰值显存 GiB |',
         '|---|---|---:|---:|---:|---:|']
+    if value.get('repair'):
+        lines[4:4]=['已修复控制历史写回。`expanded` / `evaluations` 为旧控制器历史结果；`expanded_issued_v2` 才使用实际提交回执。旧结果不能与修复结果混作同一学习曲线。原 DAgger 采集及补训父本绑定保留，修复后重新选择的最佳模型单独报告。', '']
     for name, stages in value['training'].items():
         for stage, row in stages.items():
             eta = row['estimated_compute_seconds']; memory = row['peak_cuda_bytes']
@@ -139,7 +147,9 @@ def render(value):
         lines += ['', f'B 原验证集执行目标 MSE：{x:.7g} → {y:.7g} rad²（下降 {(1-y/x)*100:.2f}%）。离线误差变化不替代闭环结果；偏离筛查描述观察到的阶段，不证明退化的因果机制。', '']
     selected = (value.get('selection') or {}).get('methods', {})
     for name, row in selected.items():
-        lines.append(f"{name} 基础最佳后端轮次：{row['epoch']}；第60轮固定末轮仍保留。")
+        lines.append(f"{name} 原采集选择的后端轮次：{row['epoch']}；第60轮固定末轮仍保留。")
+    for name,row in (value.get('repaired_selection') or {}).get('methods',{}).items():
+        lines.append(f"{name} 修复后最佳后端轮次：{row['selected_backend_epoch']}。")
     final = value.get('final')
     if final:
         lines += ['', '| 配对比较 | 合法对数 | 新增成功 | 丢失成功 | 成功净变化 |', '|---|---:|---:|---:|---:|']

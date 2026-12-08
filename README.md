@@ -12,6 +12,24 @@ cd /home/CNS2025331827/docs/bc+rl_RSS
 
 统一 owner 使用独占锁，检查遗留子进程。按最新指令，`external_gpu_policy=concurrent` 允许与跨手测评共用 GPU，立即启动本项目任务，不修改跨手进程；不使用目标利用率 sleep。检查 `outputs/matched_ab_20261207/status.json` 获取实际任务、更新、耗时和训练阶段剩余时间。工程失败不会被记成物理失败或成功；修复后用同一命令恢复，已完成且身份一致的阶段跳过。完整训练、验证、扩大自主评估和一次共享 DAgger 均由该入口串联，B 基础权重不重训。
 
+2026-12-08 控制历史修复：下一拍后端 robot178 的 116:145 使用环境 `position_requested_rad`，缺回执时使用已投影并提交的命令；145:174 使用 `target_after_rad`。回执复制后保存，接管覆盖和多 lane reset 有回归测试。验收直接调用 `observe_execution`，不再重写历史或复制 lane 计划。A 的配置损失权重、`geometry_commit` 已接入实际计算，当前系数及模型架构保持，零系数会关闭对应辅助梯度。
+
+旧 `expanded/` 和 `evaluations/` 结果属于 `proposal_history_v1`；修复后结果写入 `expanded_issued_v2/` 并绑定 `issued_receipt_history_v2`，选择与配对拒绝混用版本。存在 `issued_history_repair_hold.json` 时，同一 owner 入口自动执行修复队列：先复测 A/B 固定60轮和 B 前端60轮，再补齐阶段评估并恢复剩余 B 后端补训。原单轮 DAgger 的原始数据、采集父本与历史选择保持可追溯，不重采，不把修复后的新选择反写进旧采集来源。
+
+只读复核命令：
+
+```bash
+.venv_isaacsim/bin/python -m tools.tight_ab_oracle_check --split train
+.venv_isaacsim/bin/python -m tools.tight_ab_oracle_check --split validation
+.venv_isaacsim/bin/python -m tools.tight_ab_loss_audit
+.venv_isaacsim/bin/python -m tools.tight_dual_acceptance --config configs/visual_history_a.json --ticks 96
+.venv_isaacsim/bin/python -m tools.tight_dual_acceptance --config configs/visual_history_b.json --ticks 96
+```
+
+真实26165/1843有效源拍的单拍审计：将完美 A 到达状态标签投影为命令，手部 MAE 分别为0.023659/0.023218rad；B专家命令标签投影误差为0。这是同一记录前目标下的标签代入诊断，不是策略闭环成绩。A状态输出与PD驱动目标有不同物理语义；完整反馈负责学习可执行命令，前端单独评估不能解释成状态预测精度。
+
+两组各96拍的顺序离线/在线/双lane回放命令与历史逐值一致。训练用批量编码相对顺序编码约1.2e-6条件差，经DDIM后最大命令差A1.706e-4/B1.695e-4rad；此项单独报告，未通过2e-5的严格批量等价界限，不能称全路径零误差。加 `--require-vectorized-parity` 可显式执行该严格门禁。有限回放不替代完整自主复测。 固定一条真实示范的7个阶段样本、原EMA及固定扩散噪声审计显示：在归一化去噪输出处，FK位置/旋转加权梯度约为关节项的0.9–4.5%/1.6–3.8%，手几何约为0–2.4%。这是局部输出梯度，不是整网参数梯度或整体性能结论；未重新标定系数。
+
 手动 A 入口（不要与 owner 并发）：
 
 ```bash
@@ -20,7 +38,7 @@ cd /home/CNS2025331827/docs/bc+rl_RSS
 .venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_a --resume outputs/visual_history_a/frontend.pt
 .venv_isaacsim/bin/python -m tools.tight_project prepare --method visual_history_a --stage backend
 .venv_isaacsim/bin/python -m tools.tight_project train --method visual_history_a --stage backend
-.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_a --full-episode --evaluation-cohort expanded --num-envs 2 --checkpoint outputs/visual_history_a/frontend.pt --backend-checkpoint outputs/visual_history_a/backend_epoch_0060.pt --evaluation-output outputs/visual_history_a/expanded/manual_final
+.venv_isaacsim/bin/python -m tools.tight_project evaluate --method visual_history_a --full-episode --evaluation-cohort expanded --num-envs 2 --checkpoint outputs/visual_history_a/frontend.pt --backend-checkpoint outputs/visual_history_a/backend_epoch_0060.pt --evaluation-output outputs/visual_history_a/expanded_issued_v2/manual_final
 ```
 
 扩大开发集为32初态，另4个训练初态；双方同批次顺序、事件/扩散种子和原生评分。后端10/30/60按严格成功数优先、阶段数打破平局、再选较早轮次；保留60轮。封存291203200–231继续关闭。预注册配置在 `configs/matched_ab_research.json`。

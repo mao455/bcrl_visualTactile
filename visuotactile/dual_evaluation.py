@@ -9,6 +9,8 @@ from collections import Counter
 import numpy as np
 import torch
 from .dual_data import path, atomic_json, sha256
+from .dual_runtime import CONTROLLER_RUNTIME
+from .execution_diagnostics import CommandDiagnostics
 
 VERSION = 'tight_dual_complete_native_v1'
 # Registered before training outcomes: these families were opened historically.
@@ -56,13 +58,14 @@ class EpisodeMetrics:
         self.maximum_pd_error = 0.
         self.maximum_clip = 0.
         self.terminal = None
+        self.commands = CommandDiagnostics()
 
     @staticmethod
     def _cpu(value, lane):
         return value[lane].detach().cpu().numpy().copy()
 
     def observe(self, transition, lane, command, *, cycle_s, inference_s, simulation_s,
-                terminated, truncated):
+                terminated, truncated, controller_diagnostics=None):
         if self.terminal is not None:
             raise ValueError('Terminal lane received another transition')
         tick = int(transition['step_id'][lane])
@@ -78,6 +81,8 @@ class EpisodeMetrics:
                    before_obj=self._cpu(before['object_pose_w'], lane))
         if not all(np.isfinite(v).all() for v in row.values()):
             raise ValueError('Nonfinite privileged evaluation telemetry')
+        if controller_diagnostics is not None:
+            self.commands.observe(controller_diagnostics,contact=bool(np.linalg.norm(row['forces'],axis=-1).max()>1e-3))
         self.rows.append(row)
         self.latencies.append(float(cycle_s)); self.inference.append(float(inference_s))
         self.simulation.append(float(simulation_s))
@@ -122,7 +127,8 @@ class EpisodeMetrics:
                          environment_step=latency(self.simulation)),
             maximum_command_to_pd_error_rad=self.maximum_command_error,
             maximum_pd_substep_target_error_rad=self.maximum_pd_error,
-            maximum_executor_clip_rad=self.maximum_clip)
+            maximum_executor_clip_rad=self.maximum_clip,
+            controller_commands=self.commands.result())
         metrics['failure_stage'] = failure_stage(metrics)
         return metrics
 
@@ -175,7 +181,8 @@ def run_native_batch(env, controller, specs, *, lease, on_episode=None, active=N
         for lane in active:
             metrics[lane].observe(transition,lane,command[lane],cycle_s=cycle_s,
                 inference_s=policy_s,simulation_s=simulation_s,
-                terminated=bool(terminated[lane]),truncated=bool(truncated[lane]))
+                terminated=bool(terminated[lane]),truncated=bool(truncated[lane]),
+                controller_diagnostics=getattr(controller,'lanes',{}).get(lane,{}).get('execution_diagnostics'))
             if bool(terminated[lane] | truncated[lane]):
                 result=metrics[lane].result(); results.append(result); done.append(lane)
                 controller.reset(lane)
@@ -196,7 +203,7 @@ def full_evaluation(c, *, checkpoint=None, backend_checkpoint=None, device='cuda
     output.mkdir(parents=True,exist_ok=True)
     if (output/'result.json').exists(): raise ValueError('Do not overwrite a complete evaluation')
     frontend = path(checkpoint or str(path(c['output'])/'frontend.pt'))
-    registration = dict(version=VERSION,method=c['method'],specifications=specs,
+    registration = dict(version=VERSION,controller_runtime=CONTROLLER_RUNTIME,method=c['method'],specifications=specs,
         frontend_sha256=sha256(frontend),frontend_only=bool(frontend_only),num_envs=num_envs,
         selection='registered stage epochs; strict native success primary, stage counts tie breakers; fixed final retained',
         control_hz=60,physics_hz=120,

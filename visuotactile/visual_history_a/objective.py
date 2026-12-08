@@ -10,6 +10,8 @@ from ..geometry_sampling import profile,_quotas
 POSITION=.3342396121814294
 ROTATION=.029946394754032265
 HAND=2.355370821894758e-6
+SAMPLING='unique_phase_half_inverse_inclusion_v1'
+DEFAULT_LOSS=dict(position=POSITION,rotation=ROTATION,hand_geometry=HAND,geometry_commit=3,sampling=SAMPLING)
 ACCEPTANCE='assets/calibrations/10ff0ce6d568176a2d2364645f90aa1eb11ef5cf81757b75ffc3fbf1e8d8a50e.json'
 LIVE='assets/calibrations/6a776b39519a508783e9920449a5b9bfd3b8ef9369773b5d9c4f026bb1b6ab38.json'
 
@@ -35,21 +37,33 @@ def geometry_metadata(metadata,acceptance):
 
 
 class ReachedObjective:
-    def __init__(self,metadata):
+    def __init__(self,metadata,loss_config=None):
+        self.config=dict(DEFAULT_LOSS)
+        if loss_config is not None:
+            if set(loss_config)-set(DEFAULT_LOSS):raise ValueError('Unknown reached loss configuration')
+            self.config.update(loss_config)
+        for key in ('position','rotation','hand_geometry'):
+            value=self.config[key]
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<0:
+                raise ValueError(f'Invalid reached loss coefficient: {key}')
+        self.commit=self.config['geometry_commit']
+        if type(self.commit) is not int or not 1<=self.commit<=12:raise ValueError('geometry_commit must be in 1..12')
+        if self.config['sampling']!=SAMPLING:raise ValueError('Unsupported reached geometry sampling')
         acceptance=json.loads(path(ACCEPTANCE).read_text())
         if acceptance['hand_geometry_weight']!=HAND:raise ValueError('Original calibrated coefficient changed')
-        self.original=GeometryObjective(geometry_metadata(metadata,acceptance),mode=PALM_LOSS_ID,commit=3)
-        self.original.enable_hand_geometry(json.loads(path(LIVE).read_text())['inventory'],acceptance,
-            loss_kind='hand_surface_soft_hinge_v1',penetration_tolerance_m=.001,contact_tolerance_m=.002)
+        self.original=GeometryObjective(geometry_metadata(metadata,acceptance),mode=PALM_LOSS_ID,commit=self.commit)
+        if self.config['hand_geometry']:
+            self.original.enable_hand_geometry(json.loads(path(LIVE).read_text())['inventory'],acceptance,
+                loss_kind='hand_surface_soft_hinge_v1',penetration_tolerance_m=.001,contact_tolerance_m=.002)
         self.contexts={}
 
     def visit(self,tr,anchors,weights,*,seed,epoch,visit):
         if tr.identity not in self.contexts:
             entry=dict(tr.entry,path=str(tr.source))
-            self.contexts[tr.identity]=geometry_loss_context(entry,sampling_profile=profile(commit=3))
+            self.contexts[tr.identity]=geometry_loss_context(entry,sampling_profile=profile(commit=self.commit))
         context=self.contexts[tr.identity]
         _,valid,ix=action_windows(tr.data,anchors,12)
-        commit=valid&(torch.arange(12)[None]<3)
+        commit=valid&(torch.arange(12)[None]<self.commit)
         counts=torch.zeros(len(tr));counts.scatter_add_(0,ix[commit],torch.ones(int(commit.sum())))
         fk_weight=torch.where(commit,1/counts[ix.clamp(0,len(tr)-1)].clamp_min(1),0.)
         # Unique source configurations, stratified half-sample. Inverse inclusion
@@ -69,20 +83,22 @@ class ReachedObjective:
 
     def loss(self,prediction,truth,valid,scale,offset,context):
         device=prediction.device;mass=(context['weight'].to(device)*valid).sum().clamp_min(1e-12)
-        weights=context['fk_weight'].to(device);keep=weights>0
+        weights=context['fk_weight'].to(device);keep=(weights>0)&valid
         physical=(prediction-offset)/scale
-        xyz,rotation=self.original.palm_fk(physical[keep])
-        with torch.no_grad():tx,tr=self.original.palm_fk(truth[keep])
-        position=(((xyz[:,0]-tx[:,0]).square().sum(-1))*weights[keep]).sum()/mass
-        orientation=(.5*(rotation[:,0]-tr[:,0]).square().sum((-2,-1))*weights[keep]).sum()/mass
+        position=prediction.sum()*0.;orientation=position
+        if keep.any() and (self.config['position'] or self.config['rotation']):
+            xyz,rotation=self.original.palm_fk(physical[keep])
+            with torch.no_grad():tx,tr=self.original.palm_fk(truth[keep])
+            position=(((xyz[:,0]-tx[:,0]).square().sum(-1))*weights[keep]).sum()/mass
+            orientation=(.5*(rotation[:,0]-tr[:,0]).square().sum((-2,-1))*weights[keep]).sum()/mass
         selected=context['selected'].to(device)&valid
         hand=prediction[...,7:].sum()*0.
-        if selected.any():
-            ix=context['index'][context['selected']]
+        if self.config['hand_geometry'] and selected.any():
+            ix=context['index'][selected.cpu()]
             values,_=self.original.hand_geometry.per_configuration(physical[selected],
                 **{k:context['context'][k][ix].to(device) for k in ('object_pose_base','contact_mask','stage')})
             hand=(values*context['importance'].to(device)[selected]).sum()/mass
-        return POSITION*position+ROTATION*orientation+HAND*hand,dict(position=float(position.detach()),rotation=float(orientation.detach()),hand_geometry=float(hand.detach()))
+        return self.config['position']*position+self.config['rotation']*orientation+self.config['hand_geometry']*hand,dict(position=float(position.detach()),rotation=float(orientation.detach()),hand_geometry=float(hand.detach()))
 
 
 def slice_context(value,start,stop):
