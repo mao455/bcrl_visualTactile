@@ -1,0 +1,47 @@
+{
+  "method": "visual_history_a1",
+  "model_version": "visual_history_a1_dino_rgbd_lags12_6_0_q87_h12_k3_independent_v1",
+  "manifest": "data/current/manifest.json",
+  "statistics": "data/current/visual_history_a1_statistics.json",
+  "output": "outputs/visual_history_a1",
+  "seed": 2026111401,
+  "epochs": 60,
+  "effective_batch": 2,
+  "microbatch": 128,
+  "warmup_updates": 1,
+  "formal": true,
+  "backend_epochs": 60,
+  "backend_lr": 0.0001,
+  "backend_seed": 2026111404,
+  "backend_profile": "fresh_full_span_fy_previous_target_scales1_v1",
+  "checkpoint_updates": 50,
+  "milestones": [
+    1,
+    10,
+    30,
+    60
+  ],
+  "supervision_objective": "global_source_action_epoch_mean_v2",
+  "feature_directory": "outputs/visual_history_b/features",
+  "backend_milestones": [
+    1,
+    10,
+    30,
+    60
+  ],
+  "coefficient_audit": "source_action_and_force_v1",
+  "deterministic": true,
+  "frontend_target": "q_reached_after_transition",
+  "loss": {
+    "position": 0.3342396121814294,
+    "rotation": 0.029946394754032265,
+    "hand_geometry": 2.355370821894758e-06,
+    "geometry_commit": 3,
+    "sampling": "unique_phase_half_inverse_inclusion_v1"
+  },
+  "frontend_reuse": {
+    "config": "configs/visual_history_a.json",
+    "frontend": "outputs/visual_history_a/frontend.pt",
+    "frontend_sha256": "b815a877af39ff067a4b9729ad76efd756730384890942514474067bbaff5600"
+  }
+}

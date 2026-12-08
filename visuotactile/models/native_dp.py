@@ -605,8 +605,12 @@ class TargetResidual(nn.Module):
             torch.where(robot[..., 176:177].bool(), normalized[..., 116:176], 0.),
             robot[..., 176:177], normalized[..., 177:]), -1)
         previous_valid = inputs['previous_nominal_valid'].bool()
+        # A geometric plan has its own reached-state affine. Command fitting
+        # and physical residual composition retain the command affine.
+        plan_scale = getattr(self, 'plan_scale', self.action_scale)
+        plan_offset = getattr(self, 'plan_offset', self.action_offset)
         previous_nominal = torch.where(previous_valid[..., None],
-            inputs['previous_nominal']*self.action_scale+self.action_offset, 0.)
+            inputs['previous_nominal']*plan_scale+plan_offset, 0.)
         visual_state = state.get('visual', robot.new_zeros(batch, 64))
         motion_state = state.get('motion', robot.new_zeros(batch, 64))
         memory_state = state.get('memory', robot.new_zeros(batch, self.width))
@@ -653,7 +657,8 @@ class TargetResidual(nn.Module):
             # all current-parameter sensor/history modules, then skip only the
             # unused plan/query readout during a causal prefix replay.
             return None, next_state
-        plan = inputs['plans'].detach()*self.action_scale+self.action_offset
+        plan_input = inputs['plans'] if getattr(self, 'plan_input_gradients', False) else inputs['plans'].detach()
+        plan = plan_input*plan_scale+plan_offset
         positions = (torch.arange(self.horizon, device=robot.device)[None, None]+cursor[..., None]).clamp_max(self.horizon-1)
         plan_tokens = self.intent(plan)+self.plan_position(positions)+self.token_type.weight[0]
         history_tokens = torch.stack(histories, 1)+self.history_position.weight+self.token_type.weight[1]
@@ -689,7 +694,10 @@ class TargetResidual(nn.Module):
             bounds=ideal_execution_bounds(previous,limits,self.execution_adapter)
         if getattr(self,'output_contract',None) in (REACHABLE_CENTERED_OUTPUT,REACHABLE_PREVIOUS_TARGET_OUTPUT):
             u_pre=centered_proposal(base,raw,bounds,self.output_contract,previous=previous)
-            delta=(u_pre-base)*self.action_scale
+            # In independent geometry control the plan is never a command
+            # anchor, including for regularization and reported corrections.
+            anchor=previous if self.output_contract==REACHABLE_PREVIOUS_TARGET_OUTPUT else base
+            delta=(u_pre-anchor)*self.action_scale
         else:
             delta = proposal_delta(raw,self.scales,self.action_scale,bounds,getattr(self,'output_contract',None))
             u_pre = base+delta/self.action_scale

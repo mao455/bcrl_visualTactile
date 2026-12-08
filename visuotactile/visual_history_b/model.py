@@ -34,18 +34,18 @@ class Memory:
 
 
 class VisualHistoryPolicy(nn.Module):
-    horizon=12;commit=3
+    horizon=12;commit=3;output_dim=29
     def __init__(self,statistics=None):
         super().__init__()
         self.vision=HistoryVision();self.visual_gru=nn.GRUCell(512,256)
         self.robot_encoder=mlp(87,256);self.condition_projection=mlp(2048,512)
-        self.denoiser=ConditionalUnet1D(input_dim=29,global_cond_dim=512,
+        self.denoiser=ConditionalUnet1D(input_dim=self.output_dim,global_cond_dim=512,
             diffusion_step_embed_dim=128,down_dims=(256,512,1024),kernel_size=5,n_groups=8,cond_predict_scale=True)
         self.noise=DDPMScheduler(num_train_timesteps=100,beta_schedule='squaredcos_cap_v2',clip_sample=False,prediction_type='sample')
         self.sampler=DDIMScheduler.from_config(self.noise.config)
         for k,n in [('proprio',87),('robot',178)]:
             self.register_buffer(k+'_mean',torch.zeros(n));self.register_buffer(k+'_std',torch.ones(n))
-        self.register_buffer('action_scale',torch.ones(29));self.register_buffer('action_offset',torch.zeros(29))
+        self.register_buffer('action_scale',torch.ones(self.output_dim));self.register_buffer('action_offset',torch.zeros(self.output_dim))
         if statistics:
             for k,v in statistics.items():
                 if hasattr(self,k):getattr(self,k).copy_(torch.as_tensor(v))
@@ -83,7 +83,7 @@ class VisualHistoryPolicy(nn.Module):
         return self.condition_projection(torch.cat((self.readout(memory,time),memory.visual,
                                                    self.robot_encoder(memory.current[None])),-1))
 
-    def encode_reference(self,record,features,*,stop=None,start_grad=0):
+    def encode_reference(self,record,features,*,stop=None,start_grad=0,backend=True):
         stop=len(record['time']) if stop is None else stop;memory=None;conditions=[];rear=[]
         for tick in range(stop):
             with torch.set_grad_enabled(self.training and tick>=start_grad):
@@ -91,10 +91,13 @@ class VisualHistoryPolicy(nn.Module):
                 memory=self.observe(record['robot'][tick],record['time'][tick],tick,frame,memory)
                 if tick>=start_grad:
                     conditions.append(self.condition(memory,record['time'][tick]))
-                    rear.append(self.readout(memory,record['time'][tick],backend=True))
-        return torch.cat(conditions),torch.cat(rear),memory
+                    if backend:rear.append(self.readout(memory,record['time'][tick],backend=True))
+        return torch.cat(conditions),torch.cat(rear) if backend else None,memory
 
     def encode(self,record,features,*,stop=None,start_grad=0,backend=True):
+        return self.encode_reference(record,features,stop=stop,start_grad=start_grad,backend=backend)
+
+    def encode_vectorized(self,record,features,*,stop=None,start_grad=0,backend=True):
         """Batch independent image/query operations; retain every recurrent tick."""
         if start_grad:
             return self.encode_reference(record,features,stop=stop,start_grad=start_grad)

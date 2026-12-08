@@ -196,20 +196,24 @@ def full_evaluation(c, *, checkpoint=None, backend_checkpoint=None, device='cuda
                     cohort='all', num_envs=1, output=None, frontend_only=False):
     """Isolated Kit worker. Its caller starts a fresh process per evaluation."""
     if not 1 <= num_envs <= 12: raise ValueError('Finite 1..12 fixed evaluation lanes')
+    from .dual_methods import VISUAL_METHODS,require_known
+    from .dual_training import frontend_path
+    require_known(c['method'])
+    if frontend_only and c['method']=='visual_history_a1':raise ValueError('A1 frontend is a state planner, not a command controller')
     specs = specifications(cohort)
     output = path(output or str(path(c['output'])/'evaluation'))
     if not output.resolve().is_relative_to(path('outputs').resolve()):
         raise ValueError('Evaluation output must remain under outputs/')
     output.mkdir(parents=True,exist_ok=True)
     if (output/'result.json').exists(): raise ValueError('Do not overwrite a complete evaluation')
-    frontend = path(checkpoint or str(path(c['output'])/'frontend.pt'))
+    frontend = path(checkpoint) if checkpoint else frontend_path(c)
     registration = dict(version=VERSION,controller_runtime=CONTROLLER_RUNTIME,method=c['method'],specifications=specs,
         frontend_sha256=sha256(frontend),frontend_only=bool(frontend_only),num_envs=num_envs,
         selection='registered stage epochs; strict native success primary, stage counts tie breakers; fixed final retained',
         control_hz=60,physics_hz=120,
         rng='native batched event stream; fixed lane count/order, no bitwise serial-batch equivalence claim',
         stage_rule='historical held12/keypoint60/keypoint15/native first subgoal; strict success native max_successes')
-    if c['method'] in ('visual_history_a','visual_history_b') and not frontend_only:
+    if c['method'] in VISUAL_METHODS and not frontend_only:
         registration['backend_sha256']=sha256(backend_checkpoint or str(path(c['output'])/'backend.pt'))
     if (output/'registration.json').exists() and json.loads((output/'registration.json').read_text())!=registration:
         raise ValueError('Resumed evaluation registration differs')

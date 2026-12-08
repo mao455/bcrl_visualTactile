@@ -141,6 +141,8 @@ class Owner:
         _,epoch,file,back=max(candidates)
         return dict(config=str(cfile),frontend=str(front.relative_to(ROOT)),frontend_sha256=sha256(front),backend=str(back.relative_to(ROOT)),backend_sha256=sha256(back),evaluation=str(file.relative_to(ROOT)),evaluation_sha256=sha256(file),selected_backend_epoch=epoch,selection_rule=self.plan['selection_rule'])
     def execute(self):
+        from visuotactile.research_control import require_method_enabled
+        require_method_enabled("visual_history_a")
         if (OUT/'issued_history_repair_hold.json').exists():
             from tools.tight_issued_history_repair import execute_repair
             return execute_repair(self)

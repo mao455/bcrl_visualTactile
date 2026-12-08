@@ -55,7 +55,7 @@ def test_repair_queue_order_preserves_parent_and_only_continues_backends(tmp_pat
     assert [(c[1],c[2],c[3]) for c in calls[:3]]==[(f'configs/{methods[0]}.json','backend',60),(f'configs/{methods[1]}.json','backend',60),(f'configs/{methods[1]}.json','frontend',60)]
     trains=[c for c in calls if c[0]=='train']
     assert len(trains)==6 and all(c[2]=='backend' and 'dagger_config' in c[1] for c in trains)
-    assert all(c[4]=='expanded_issued_v2' for c in calls if c[0]=='evaluate')
+    assert all(c[4]==__import__('visuotactile.dual_runtime',fromlist=['EVALUATION_DIRECTORY']).EVALUATION_DIRECTORY for c in calls if c[0]=='evaluate')
     result=json.loads((out/'final_result.json').read_text())
     assert result['acquisition_parents']==gate['methods'] and result['admitted_new_histories']==1
-    assert final==[dict(evaluation_root='expanded_issued_v2')]
+    assert final==[dict(evaluation_root=__import__('visuotactile.dual_runtime',fromlist=['EVALUATION_DIRECTORY']).EVALUATION_DIRECTORY)]

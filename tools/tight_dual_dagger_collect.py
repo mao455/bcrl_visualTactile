@@ -13,7 +13,7 @@ def main():
     parser.add_argument('--stages', help='JSON mapping method -> stage epoch -> config/frontend/backend/evaluation')
     parser.add_argument('--destination')
     parser.add_argument('--families', nargs='+')
-    parser.add_argument('--method', choices=METHODS)
+    parser.add_argument('--method', choices=__import__('visuotactile.dual_methods',fromlist=['VISUAL_METHODS']).VISUAL_METHODS)
     parser.add_argument('--device', default='cuda')
     args = parser.parse_args()
     if args.stage == 'verify-gate':
@@ -33,7 +33,7 @@ def main():
         print(json.dumps(prepare(args.gate, args.output, args.data_root, args.families)))
     else:
         if not args.output or not args.method: parser.error('--output --method required')
-        collect(args.output, args.method, device=args.device)
+        raise RuntimeError('All 16 registered opportunities are exhausted; current A1/A2/B contract allows shared historical corrections only, no new collection')
 
 
 if __name__ == '__main__':

@@ -6,6 +6,7 @@ import numpy as np
 import torch
 from .dual_data import Pool,ROOT,path,sha256,atomic_json
 from .dual_temporal import action_windows,overlap_weights
+from .dual_methods import VISUAL_METHODS,GEOMETRY_METHODS,STATE_METHODS,require_known,control_plan,ENCODING_VERSION
 from .native_data import limits_affine
 from .models.vendor.ema_model import EMAModel
 
@@ -23,6 +24,10 @@ def model_version(method):
         from .visual_history_b import VERSION
     elif method=='visual_history_a':
         from .visual_history_a import VERSION
+    elif method=='visual_history_a1':
+        from .visual_history_a1 import VERSION
+    elif method=='visual_history_a2':
+        from .visual_history_a2 import VERSION
     else:raise ValueError('Unknown method')
     return VERSION
 
@@ -35,10 +40,10 @@ def load_config(config):
 
 
 def prepare(c):
-    pool=Pool(c['manifest']);method=c['method'];robots=[];actions=[];qs=[];forces=[];outputs=[];masks=[]
+    pool=Pool(c['manifest']);method=require_known(c['method']);robots=[];actions=[];qs=[];forces=[];outputs=[];masks=[]
     for i in pool.ids('train'):
         trajectory=pool.trajectory(i);d=trajectory.data;m=d['supervision_mask']
-        robots.append(d['robot']);actions.append((d['q_reached'] if method=='visual_history_a' else d['u'])[m]);qs.append(d['q'])
+        robots.append(d['robot']);actions.append((d['q_reached'] if method in STATE_METHODS else d['u'])[m]);qs.append(d['q'])
         forces.append((d['force'],d['force_valid']))
         if method=='implicitrdp_fp':
             anchors=m.nonzero().flatten();u,valid,index=action_windows(d,anchors,16,offset=-1)
@@ -48,13 +53,18 @@ def prepare(c):
             masks.append(torch.cat((valid[...,None].expand(-1,-1,29),fv),-1).flatten(0,1))
     robot=torch.cat(robots);u=torch.cat(actions)
     stats={}
-    if method in ('visual_history_a','visual_history_b'):
+    if method in VISUAL_METHODS:
         stats.update(robot_mean=robot.mean(0),robot_std=robot.std(0).clamp_min(1e-5),
             proprio_mean=robot[:,:87].mean(0),proprio_std=robot[:,:87].std(0).clamp_min(1e-5))
         stats['action_scale'],stats['action_offset']=limits_affine(u)
-        if method=='visual_history_a':
+        if method in GEOMETRY_METHODS:
             commands=torch.cat([pool.records[i]['u_expert'][pool.records[i]['supervision_mask']] for i in pool.ids('train')])
             stats['command_scale'],stats['command_offset']=limits_affine(commands)
+            if method=='visual_history_a2':
+                reached=torch.cat([pool.records[i]['q_reached'][pool.records[i]['supervision_mask']] for i in pool.ids('train')])
+                stats['reached_scale'],stats['reached_offset']=limits_affine(reached)
+                for suffix in ('scale','offset'):
+                    stats['action_'+suffix]=torch.cat((stats['command_'+suffix],stats['reached_'+suffix]))
     else:
         stats['q_scale'],stats['q_offset']=limits_affine(torch.cat(qs))
         for name,values,valid in [('force',torch.cat([f[0] for f in forces]),torch.cat([f[1] for f in forces])),
@@ -86,11 +96,10 @@ def make_model(c):
     if c['method']=='implicitrdp_fp':
         from .implicitrdp_fp import ForcePredictionPolicy
         model=ForcePredictionPolicy(stats)
-    else:
-        from .visual_history_b import VisualHistoryPolicy
-        if c['method']=='visual_history_a':
-            from .visual_history_a import VisualHistoryPolicy
-        model=VisualHistoryPolicy(stats)
+    elif c['method'] in VISUAL_METHODS:
+        from importlib import import_module
+        model=import_module('visuotactile.'+c['method']).VisualHistoryPolicy(stats)
+    else:raise ValueError('Unknown model method')
     if c.get('compile_backend'):compile_denoiser(model,c['compile_backend'])
     return model
 
@@ -141,6 +150,7 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
         torch.backends.cudnn.deterministic=True
     if max_updates is not None and (type(max_updates) is not int or max_updates<1):raise ValueError('Positive finite update cap required')
     if stage=='backend':return train_backend(c,resume=resume,max_updates=max_updates,device=device)
+    if c.get('frontend_reuse'):raise ValueError('Immutable A1 reused frontend is not a writable training destination')
     if not resume and (path(c['output'])/'frontend.pt').exists():raise FileExistsError('Existing run requires explicit --resume')
     torch.manual_seed(c['seed']);np.random.seed(c['seed']);random.seed(c['seed'])
     pool=Pool(c['manifest']);model=make_model(c).to(device).train();opt=model.optimizer()
@@ -166,14 +176,15 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
     for i in ids:
         exposure[i]['action_coefficient']=torch.zeros(len(pool.records[i]['time']),dtype=torch.float64)
         exposure[i]['force_coefficient']=torch.zeros(len(pool.records[i]['time']),15,dtype=torch.float64)
-        if c['method']=='visual_history_a':
+        if c['method'] in GEOMETRY_METHODS:
             exposure[i]['geometry_selected']=torch.zeros(len(pool.records[i]['time']),dtype=torch.long)
             exposure[i]['geometry_coefficient']=torch.zeros(len(pool.records[i]['time']),dtype=torch.float64)
     if c.get('warm_start') and not resume:
         source=c['warm_start'];parent=load_config(source['config'])
         if sha256(source['frontend'])!=source['frontend_sha256']:raise ValueError('Warm-start frontend changed')
         saved=torch.load(path(source['frontend']),map_location='cpu',weights_only=False)
-        if saved['identity']!=identity(parent,'frontend'):raise ValueError('Warm-start frontend identity mismatch')
+        qualified_parent=validate_frontend_reuse(parent) if parent.get('frontend_reuse') else parent
+        if saved['identity']!=identity(qualified_parent,'frontend'):raise ValueError('Warm-start frontend identity mismatch')
         model.load_state_dict(saved['ema'],strict=True);averaged.load_state_dict(saved['ema'],strict=True)
         ema.optimization_step=saved['updates']
     ema_age_offset=ema.optimization_step
@@ -245,7 +256,7 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
                 # Each original source action has total weight one per full visit.
                 denominator=source_actions/steps_per_epoch
                 geometry=None
-                if c['method']=='visual_history_a':
+                if c['method'] in GEOMETRY_METHODS:
                     from .visual_history_a.objective import ReachedObjective,slice_context
                     if not hasattr(model,'geometry_objective'):model.geometry_objective=ReachedObjective(tr.metadata,c.get('loss'))
                     geometry=model.geometry_objective.visit(tr,anchors,weights,seed=c['seed'],epoch=epoch,visit=epoch)
@@ -255,7 +266,8 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
                     geometry_visits.append(dict(identity=i,selected_count=int(chosen.sum()),phase_population=receipt['phase_population'],phase_samples=receipt['phase_samples'],seed_payload=receipt['seed_payload']))
                 for j in range(0,len(anchors),micro):
                     a=anchors[j:j+micro];truth,valid,indices=action_windows(tr.data,a,12)
-                    if c['method']=='visual_history_a':truth=tr.data['q_reached'][indices.clamp(0,len(tr)-1)]
+                    if c['method'] in STATE_METHODS:truth=tr.data['q_reached'][indices.clamp(0,len(tr)-1)]
+                    elif c['method']=='visual_history_a2':truth=torch.cat((truth,tr.data['q_reached'][indices.clamp(0,len(tr)-1)]),-1)
                     w=weights[j:j+micro].to(device);mass=(w*valid.to(device)).sum()
                     loss=model.loss(leaves[a.to(device)],truth.to(device),valid.to(device),weight=w,**({'geometry':slice_context(geometry,j,j+micro)} if geometry is not None else {}))
                     factor=mass/denominator
@@ -272,12 +284,12 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
         grads=[p.grad for p in model.parameters() if p.grad is not None]
         grad_norm=float(torch.sqrt(sum(g.detach().float().square().sum() for g in grads)))
         if not math.isfinite(loss_value) or not math.isfinite(grad_norm) or grad_norm==0:raise RuntimeError('Nonfinite/zero training gradient')
-        if c['method'] in ('visual_history_a','visual_history_b'):torch.nn.utils.clip_grad_norm_(model.parameters(),1.)
+        if c['method'] in VISUAL_METHODS:torch.nn.utils.clip_grad_norm_(model.parameters(),1.)
         opt.step();scheduler.step();ema.step(model);updates+=1;position+=len(selected)
         last_report.update(loss=loss_value,grad_norm=grad_norm,updates=updates,epoch=epoch,position=position,step_seconds=time.perf_counter()-step_started,
             source_objective='epoch_mean_global_source_action' if c['method']!='implicitrdp_fp' else 'author_valid_channel_mean',
             peak_cuda_bytes=torch.cuda.max_memory_allocated() if device.startswith('cuda') else 0)
-        if c['method']=='visual_history_a':last_report.update(components=component_totals,geometry_visits=geometry_visits)
+        if c['method'] in GEOMETRY_METHODS:last_report.update(components=component_totals,geometry_visits=geometry_visits)
         last_report['pacing_seconds']=pace(c,last_report['step_seconds'])
         last_report.update(total_updates=total_steps,remaining_updates=total_steps-updates,utc=time.time())
         atomic_json(path(c['output'])/'progress.json',last_report)
@@ -291,10 +303,31 @@ def train(c,*,resume=None,max_updates=None,stage='frontend',device='cuda'):
     return last_report
 
 
+def frontend_path(c):
+    """Resolve an explicitly verified immutable reuse, never rewrite its identity."""
+    return path(c.get('frontend_reuse',{}).get('frontend',str(path(c['output'])/'frontend.pt')))
+
+
+def validate_frontend_reuse(c):
+    reuse=c['frontend_reuse']
+    if c['method']!='visual_history_a1':raise ValueError('Only A1 may reuse the qualified A0 state frontend')
+    parent=load_config(reuse['config'])
+    if parent['method']!='visual_history_a':raise ValueError('A1 reuse must identify original A0 geometry frontend')
+    for key in ('manifest','seed','epochs','effective_batch','microbatch','supervision_objective','frontend_target','loss'):
+        if c.get(key)!=parent.get(key):raise ValueError('A1 reused frontend semantics differ: '+key)
+    if sha256(reuse['frontend'])!=reuse['frontend_sha256']:raise ValueError('Reused frontend bytes changed')
+    current=statistics(c);original=statistics(parent)
+    for key in original:
+        if current.get(key)!=original[key]:raise ValueError('A1 reuse statistic changed: '+key)
+    return parent
+
+
 def load_frontend(c,checkpoint=None,device='cuda'):
-    file=path(checkpoint or path(c['output'])/'frontend.pt')
+    file=path(checkpoint) if checkpoint is not None else frontend_path(c)
+    parent=validate_frontend_reuse(c) if c.get('frontend_reuse') else c
+    if c.get('frontend_reuse') and sha256(file)!=c['frontend_reuse']['frontend_sha256']:raise ValueError('Only registered original frontend can be reused')
     saved=torch.load(file,map_location='cpu',weights_only=False)
-    if saved['identity']!=identity(c,'frontend'):raise ValueError('Frontend/checkpoint identity mismatch')
+    if saved['identity']!=identity(parent,'frontend'):raise ValueError('Frontend/checkpoint identity mismatch')
     model=make_model(c);model.load_state_dict(saved['ema'],strict=True)
     return model.to(device).eval(),sha256(file)
 
@@ -302,32 +335,36 @@ def load_frontend(c,checkpoint=None,device='cuda'):
 @torch.no_grad()
 def nominal(c,tr,model,model_sha,device='cuda',limit=None):
     from .visual_history_b.features import load_or_build
-    features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=limit),device)
-    d=move(tr.data,device);n=len(features['time'])
+    n=len(tr) if limit is None else min(limit,len(tr))
     key=dict(version=c['model_version'],frontend_sha256=model_sha,source_sha256=tr.entry['source_sha256'],
-             horizon=12,commit=3,ddim=16,ticks=n,statistics_sha256=sha256(c['statistics']))
+             horizon=12,commit=3,ddim=16,ticks=n,encoding=ENCODING_VERSION,method=c['method'],output_dim=model.output_dim,statistics_sha256=sha256(c['statistics']))
     filename=path(c['output'])/'nominal'/(hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()+'.pt')
     if filename.exists():
         saved=torch.load(filename,map_location=device,weights_only=False)
         if saved['identity']!=key:raise ValueError('Nominal identity mismatch')
         return saved['plans'],saved['cursors'],saved['visual']
-    conditions,visual,_=model.encode(d,features,stop=n);plans=[];cursors=[]
+    features=move(load_or_build(tr,path(c.get('feature_directory',str(path(c['output'])/'features'))),device,limit=limit),device)
+    d=move(tr.data,device)
+    conditions,visual,_=model.encode(d,features,stop=n);plans=[];cursors=[];joint_plans=[]
     generator=torch.Generator(device=device).manual_seed(c['seed'])
     # Keep serial DDIM: the batched candidate exceeded the command parity gate.
     for t in range(n):
-        if t%3==0:plan=model.predict(conditions[t:t+1],torch.randn(1,12,29,device=device,generator=generator))[0]
+        if t%3==0:
+            prediction=model.predict(conditions[t:t+1],torch.randn(1,12,model.output_dim,device=device,generator=generator))[0]
+            plan=control_plan(c['method'],prediction)
+            if c['method']=='visual_history_a2':joint_plans.append(prediction.cpu())
         plans.append(plan);cursors.append(t%3)
     result=(torch.stack(plans),torch.tensor(cursors,device=device),visual)
-    save(filename,dict(identity=key,plans=result[0].cpu(),cursors=result[1].cpu(),visual=result[2].cpu()))
+    save(filename,dict(identity=key,plans=result[0].cpu(),cursors=result[1].cpu(),visual=result[2].cpu(),joint_predictions=torch.stack(joint_plans) if joint_plans else None))
     return result
 
 
 def train_backend(c,*,resume=None,max_updates=None,device='cuda'):
-    if c['method'] not in ('visual_history_a','visual_history_b'):raise ValueError('FP has no appended feedback branch')
+    if c['method'] not in VISUAL_METHODS:raise ValueError('FP has no appended feedback branch')
     from .visual_history_b.feedback import new_feedback,inputs
     if not resume and (path(c['output'])/'backend.pt').exists():raise FileExistsError('Existing backend requires explicit --resume')
     torch.manual_seed(c['backend_seed']);pool=Pool(c['manifest']);front,front_sha=load_frontend(c,device=device)
-    model=new_feedback(statistics(c)).to(device).train();opt=torch.optim.AdamW(model.parameters(),lr=c['backend_lr'],weight_decay=1e-4)
+    model=new_feedback(statistics(c),method=c['method']).to(device).train();opt=torch.optim.AdamW(model.parameters(),lr=c['backend_lr'],weight_decay=1e-4)
     fingerprint=dict(identity(c,'backend'),frontend_sha256=front_sha)
     epoch=position=updates=0;deck=None;ids=pool.ids('train')[:c.get('smoke_trajectories',len(pool.ids('train')))]
     if resume:
@@ -385,12 +422,12 @@ def evaluate(c,*,checkpoint=None,device='cuda',limit=None):
 
 @torch.no_grad()
 def evaluate_backend(c,*,checkpoint=None,device='cuda',limit=None):
-    if c['method'] not in ('visual_history_a','visual_history_b'):raise ValueError('FP has no separate backend')
+    if c['method'] not in VISUAL_METHODS:raise ValueError('FP has no separate backend')
     from .visual_history_b.feedback import new_feedback,inputs
     pool=Pool(c['manifest']);front,front_sha=load_frontend(c,device=device)
     saved=torch.load(path(checkpoint or path(c['output'])/'backend.pt'),map_location='cpu',weights_only=False)
     if saved['identity']!=dict(identity(c,'backend'),frontend_sha256=front_sha):raise ValueError('Backend evaluation identity mismatch')
-    rear=new_feedback(statistics(c)).to(device).eval();rear.load_state_dict(saved['model'],strict=True)
+    rear=new_feedback(statistics(c),method=c['method']).to(device).eval();rear.load_state_dict(saved['model'],strict=True)
     squared=0.;channels=0;normalized=0.;contact_squared=0.;contact_channels=0
     for i in pool.ids('validation')[:1 if c.get('smoke_ticks') else None]:
         tr=pool.trajectory(i);d=move(tr.data,device)
@@ -410,7 +447,7 @@ def evaluate_backend(c,*,checkpoint=None,device='cuda',limit=None):
 
 @torch.no_grad()
 def prepare_backend(c,device='cuda'):
-    if c['method'] not in ('visual_history_a','visual_history_b'):raise ValueError('FP has no separate backend')
+    if c['method'] not in VISUAL_METHODS:raise ValueError('FP has no separate backend')
     pool=Pool(c['manifest']);front,digest=load_frontend(c,device=device);count=0
     for split in ('train','validation'):
         for i in pool.ids(split)[:c.get('smoke_trajectories')]:

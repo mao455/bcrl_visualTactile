@@ -4,24 +4,36 @@ from pathlib import Path
 import torch
 from .dual_data import path,ROOT,latest_force,atomic_json,measured_q
 from .dual_training import load_frontend,statistics,identity
+from .dual_methods import VISUAL_METHODS,require_known,control_plan
 from .native_data import depth_grid,robot_rows
 from .position_control import REACHABLE_POSITION_EXECUTION,project_processed_position_targets
 
 
 class SensorController:
     def __init__(self,c,metadata,*,checkpoint=None,device='cuda',backend_checkpoint=None,feedback=True):
-        self.c=c;self.device=device;self.model,self.front_sha=load_frontend(c,checkpoint,device)
+        require_known(c['method'])
+        if c['method']=='visual_history_a1' and not feedback:raise ValueError('A1 geometry-only frontend cannot drive PD commands')
+        self.c=c;self.device=device
+        # Model construction must not perturb environment/event RNG streams.
+        from .dual_training import rng_state,restore_rng
+        construction_rng=rng_state()
+        try:self.model,self.front_sha=load_frontend(c,checkpoint,device)
+        finally:restore_rng(construction_rng)
         self.limits=torch.as_tensor(metadata['joint_limits_rad'][0],device=device)
         self.lanes={};self.backend=None;self.dino=None
-        if c['method'] in ('visual_history_a','visual_history_b'):
+        if c['method'] in VISUAL_METHODS:
             from .models.native_vision import NativeDinoSpatial
             from .visual_history_b.feedback import new_feedback
-            self.dino=NativeDinoSpatial().to(device).eval()
+            construction_rng=rng_state()
+            try:self.dino=NativeDinoSpatial().to(device).eval()
+            finally:restore_rng(construction_rng)
             p=path(backend_checkpoint or str(path(c['output'])/'backend.pt'))
             if feedback:
                 saved=torch.load(p,map_location='cpu',weights_only=False)
                 if saved['identity']!=dict(identity(c,'backend'),frontend_sha256=self.front_sha):raise ValueError('Mismatched feedback/frontend')
-                self.backend=new_feedback(statistics(c)).to(device).eval()
+                construction_rng=rng_state()
+                try:self.backend=new_feedback(statistics(c),method=c['method']).to(device).eval()
+                finally:restore_rng(construction_rng)
                 self.backend.load_state_dict(saved['model'],strict=True)
 
     def reset(self,lane):self.lanes.pop(lane,None)
@@ -74,7 +86,9 @@ class SensorController:
                 state['memory']=self.model.observe(robot,p['time_s'],tick,frame,state['memory'])
                 if tick%3==0:
                     cond=self.model.condition(state['memory'],p['time_s'])
-                    state['plan']=self.model.predict(cond,torch.randn(1,12,29,device=self.device,generator=state['generator']))[0]
+                    prediction=self.model.predict(cond,torch.randn(1,12,self.model.output_dim,device=self.device,generator=state['generator']))[0]
+                    state['plan']=control_plan(self.c['method'],prediction)
+                    if self.c['method']=='visual_history_a2':state['joint_prediction']=prediction.detach().clone()
                 cursor=tick%3;ix=torch.arange(12,device=self.device)+cursor;nominal=state['plan'][cursor]
                 inp=dict(robot=robot[None,None],visual=self.model.readout(state['memory'],p['time_s'],backend=True)[:,None],
                     plans=state['plan'][ix.clamp_max(11)][None,None],plan_valid=(ix<12)[None,None],
@@ -95,6 +109,9 @@ class SensorController:
             # History records the request sent to the environment, never the
             # unbounded residual proposal before the reachable-set projection.
             state['execution_diagnostics']=dict(proposal=requested.detach().clone(),submitted=command.detach().clone())
+            if self.c['method'] in VISUAL_METHODS:
+                anchor=previous if self.c['method']=='visual_history_a1' else project_processed_position_targets(nominal,previous,self.limits,REACHABLE_POSITION_EXECUTION)
+                state['execution_diagnostics']['control_anchor']=anchor.detach().clone()
             state['pending']=(command.detach().clone(),p['time_s'].clone());state['next_tick']+=1
             commands[lane]=command.to(commands.device)
         return commands

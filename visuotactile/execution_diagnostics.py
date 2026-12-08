@@ -17,6 +17,8 @@ class CommandDiagnostics:
                            legacy_history=proposal-issued,
                            takeover=issued-submitted,
                            executor=issued-applied)
+        if 'control_anchor' in values:
+            differences['backend_correction']=proposal-values['control_anchor'].detach().cpu().double()
         for phase in ('all', 'contact' if contact else 'no_contact'):
             for group, section in (('arm',slice(0,7)),('hand',slice(7,29))):
                 for name, delta in differences.items():

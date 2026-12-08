@@ -6,6 +6,7 @@ from visuotactile.dual_deployment import SensorController
 
 
 class Front:
+    output_dim = 29
     def observe(self, *args):
         return None
 
@@ -48,7 +49,7 @@ def packet(tick, previous):
     )
 
 
-@pytest.mark.parametrize("method", ["visual_history_a", "visual_history_b"])
+@pytest.mark.parametrize("method", ["visual_history_a", "visual_history_a1", "visual_history_a2", "visual_history_b"])
 @pytest.mark.parametrize("case", ["clipped", "fallback", "unclipped", "override"])
 def test_issued_history(method, case):
     ctrl = SensorController.__new__(SensorController)
@@ -56,6 +57,7 @@ def test_issued_history(method, case):
     ctrl.device, ctrl.lanes = "cpu", {}
     ctrl.limits = torch.tensor([[-2., 2.]] * 29)
     ctrl.model, ctrl.dino = Front(), lambda rgb: None
+    ctrl.model.output_dim = 58 if method=='visual_history_a2' else 29
     ctrl.backend = Feedback(0.0005 if case == "unclipped" else 0.1)
     sent = ctrl.act(packet(0, torch.zeros(1, 29)))
     assert torch.count_nonzero(ctrl.backend.robot[116:177]) == 0

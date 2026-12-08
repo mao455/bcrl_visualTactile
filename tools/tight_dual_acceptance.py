@@ -3,6 +3,7 @@ import argparse,json
 import h5py,torch
 from visuotactile.dual_data import Pool
 from visuotactile.dual_training import load_config,move
+from visuotactile.dual_methods import VISUAL_METHODS,control_plan
 from visuotactile.dual_deployment import SensorController
 from visuotactile.position_control import project_processed_position_targets,REACHABLE_POSITION_EXECUTION
 
@@ -13,13 +14,13 @@ def replay(c,ticks=16,device='cuda',*,trajectory_id=None,require_vectorized_pari
     ctrl=SensorController(c,tr.metadata,device=device);model=ctrl.model
     n=min(ticks,len(tr));optimized={};errors={'single_batch_rad':0.,'offline_online_rad':0.,'ideal_expert_reconstruction_rad':0.}
     generator=torch.Generator(device=device).manual_seed(c['seed'])
-    visual_method=c['method'] in ('visual_history_a','visual_history_b')
+    visual_method=c['method'] in VISUAL_METHODS
     if visual_method:
         from visuotactile.visual_history_b.features import load_or_build
         cached=load_or_build(tr,c.get('feature_directory',c['output']+'/features'),device)
         features=move({k:v[:n] for k,v in cached.items()},device)
         with torch.no_grad():
-            cond,visual,_=model.encode(move(d,device),features,stop=n)
+            cond,visual,_=model.encode_vectorized(move(d,device),features,stop=n)
             reference,reference_visual,_=model.encode_reference(move(d,device),features,stop=n)
         optimized['condition']=float((cond-reference).abs().max())
         optimized['backend_visual']=float((visual-reference_visual).abs().max())
@@ -52,10 +53,10 @@ def replay(c,ticks=16,device='cuda',*,trajectory_id=None,require_vectorized_pari
                     rear_diff=max(rear_diff,float((rear-reference_visual[t:t+1]).abs().max()))
                     errors['sequential_condition']=max(errors.get('sequential_condition',0.),float((current-reference[t:t+1]).abs().max()))
                     if t%3==0:
-                        noise=torch.randn(1,12,29,device=device,generator=generator)
-                        optimized_plan=model.predict(cond[t:t+1],noise)[0]
-                        plan=model.predict(reference[t:t+1],noise)[0]
-                        same_condition_plan=model.predict(current,noise)[0]
+                        noise=torch.randn(1,12,model.output_dim,device=device,generator=generator)
+                        optimized_plan=control_plan(c['method'],model.predict(cond[t:t+1],noise)[0])
+                        plan=control_plan(c['method'],model.predict(reference[t:t+1],noise)[0])
+                        same_condition_plan=control_plan(c['method'],model.predict(current,noise)[0])
                         errors['identical_condition_plan']=max(errors.get('identical_condition_plan',0.),float((same_condition_plan-ctrl.lanes[0]['plan']).abs().max()))
                         optimized['plan_rad']=max(optimized.get('plan_rad',0.),float((optimized_plan-plan).abs().max()))
                     # Explicit full controller comparison uses the observed acquisition history.
